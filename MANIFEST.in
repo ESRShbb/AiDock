@@ -8,3 +8,5 @@ include skills/aidock/SKILL.md
 include examples/agent-handoff/decision-worksheet.blank.json
 include examples/agent-handoff/BRD4_PUBLIC_INPUTS.md
 include .gitignore
+
+include skills/aidock/references/preflight-to-plan.md
