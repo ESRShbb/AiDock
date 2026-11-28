@@ -1,7 +1,5 @@
-"""Fixed-ring eligibility and synthetic representation checks; no native prep."""
-import io
+"""Ring-policy compatibility and synthetic representation checks; no native prep."""
 import json
-import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,8 +7,7 @@ import pytest
 
 from aidd_docking.preparation.contracts import PreparationError
 from aidd_docking.preparation.ligand import inspect_ligand, coordinate_error
-from aidd_docking.preparation.rings import fixed_ring_metadata, check_ring_metadata
-from aidd_docking.preparation.sdf_format import normalize_sdf_format
+from aidd_docking.preparation.rings import _legacy_ring_metadata, check_ring_metadata
 
 FIXTURES = Path(__file__).parents[1]/'fixtures'/'cross_target'
 
@@ -48,45 +45,43 @@ def literal_sdf(smiles, *, is_3d=True):
 
 def test_eam_and_unrelated_tricyclic_graph():
     data, record=eam()
-    assert record.ring_conformation['policy']=='trusted_3d_orthofused_seven_v1'
-    assert record.ring_conformation['conformation']=='fixed_supplied_3d'
+    assert record.ring_conformation['policy']=='fixed_ring_v2'
+    assert record.ring_conformation['conformation']=='fixed_input_to_backend'
     assert record.ring_conformation['pucker_sampling'] is False
     assert len(record.heavy_indices)==30
     assert 'S' in record.stereo.values()
     other=inspect_ligand(literal_sdf('NC(=O)N1c2ccccc2C=Cc2ccccc21'),'sdf_3d_trusted')
-    assert other.ring_conformation is not None
+    assert 7 in other.ring_conformation['ring_sizes']
     assert other.structural_key!=record.structural_key
-    for ring in other.ring_conformation['rings']:
-        assert len(ring['fusion_partners'])>=2
-        assert len(ring['nonfused_sp3_atoms'])<=2
     assert all(a.GetAtomicNum()>0 for a in record.molecule.GetAtoms())
 
 
-@pytest.mark.parametrize('intent',['smiles','sdf_2d'])
-def test_seven_ring_never_enters_generation(intent):
-    data,record=eam()
-    from rdkit import Chem
-    value=Chem.MolToSmiles(record.molecule).encode() if intent=='smiles' else data
-    with pytest.raises(PreparationError) as error: inspect_ligand(value,intent)
-    assert error.value.code=='LIGAND_RING_INTENT'
-
-
-def test_seven_ring_requires_actual_3d_conformer_marker():
-    data=literal_sdf('NC(=O)N1c2ccccc2C=Cc2ccccc21',is_3d=False)
-    with pytest.raises(PreparationError) as error:inspect_ligand(data,'sdf_3d_trusted')
-    assert error.value.code=='LIGAND_RING_INTENT'
-
-
-@pytest.mark.parametrize('smiles,code',[
-    ('C1CCCCCC1','LIGAND_RING_TOPOLOGY'),
-    ('N1CCCCCC1','LIGAND_RING_TOPOLOGY'),
-    ('C1CCCCCCC1','LIGAND_MACROCYCLE'),
-    ('C1CCCCCCCCCCC1','LIGAND_MACROCYCLE'),
-    ('C1CCC2(CC1)CCCCCC2','LIGAND_RING_TOPOLOGY'),
+@pytest.mark.parametrize('smiles',[
+    'C1CCCCCC1',           # monocyclic seven
+    'C1CCCCCCC1',          # eight
+    'C1CCCCCCCCCCC1',      # macrocycle
+    'C1CCC2(CC1)CCCCCC2',  # spiro
 ])
-def test_ring_negatives(smiles,code):
-    with pytest.raises(PreparationError) as error: inspect_ligand(literal_sdf(smiles),'sdf_3d_trusted')
-    assert error.value.code==code
+@pytest.mark.parametrize('intent',['smiles','sdf_2d','sdf_3d_trusted'])
+def test_ring_topology_does_not_gate_inspection(smiles,intent):
+    value=smiles.encode() if intent=='smiles' else literal_sdf(smiles,is_3d=intent=='sdf_3d_trusted')
+    record=inspect_ligand(value,intent)
+    assert record.ring_conformation['ring_sizes']
+    assert record.ring_conformation['pucker_sampling'] is False
+    assert bool(record.coordinates)==(intent!='smiles')
+
+
+def test_bridged_ring_with_explicit_3d_stereo_is_inspected():
+    record=inspect_ligand(literal_sdf('C1CC2CCC1C2'),'sdf_3d_trusted')
+    rings=record.molecule.GetRingInfo().AtomRings()
+    assert len(set(rings[0]) & set(rings[1]))>2
+    assert record.stereo
+
+
+def test_unspecified_bridged_stereo_still_refused():
+    with pytest.raises(PreparationError) as error:
+        inspect_ligand(b'C1CC2CCC1C2','smiles')
+    assert error.value.code=='LIGAND_STEREO'
 
 
 class RingGraph:
@@ -107,17 +102,17 @@ def literal_rings():
                      ((0,1,2,3,4,5,6),(0,7,8,9,10,11),(1,12,13,14,15)))
 
 
-def test_exact_intersections_and_sp3_bound():
+def test_legacy_manifest_intersections_and_sp3_bound():
     graph=literal_rings()
-    assert fixed_ring_metadata(graph,'sdf_3d_trusted') is not None
+    assert _legacy_ring_metadata(graph,'sdf_3d_trusted') is not None
     graph.sp3={4,5,6}
-    with pytest.raises(PreparationError,match='at most two'):fixed_ring_metadata(graph,'sdf_3d_trusted')
+    with pytest.raises(PreparationError,match='at most two'):_legacy_ring_metadata(graph,'sdf_3d_trusted')
     # A bridged partner sharing three atoms fails even with two other fusions.
     graph=literal_rings();graph.atoms+=((0,1,2,14,15),);graph.bonds+=((0,2,16,17,18),)
-    with pytest.raises(PreparationError) as error:fixed_ring_metadata(graph,'sdf_3d_trusted')
+    with pytest.raises(PreparationError) as error:_legacy_ring_metadata(graph,'sdf_3d_trusted')
     assert error.value.code=='LIGAND_RING_TOPOLOGY'
     graph=literal_rings();graph.atoms+=((6,20,21,22,23),);graph.bonds+=((30,31,32,33,34),)
-    with pytest.raises(PreparationError):fixed_ring_metadata(graph,'sdf_3d_trusted')
+    with pytest.raises(PreparationError):_legacy_ring_metadata(graph,'sdf_3d_trusted')
 
 
 def test_stereo_refusal_is_authority_mismatch_not_r_enantiomer():
@@ -240,7 +235,7 @@ def test_fixed_ring_mapping_materialization_and_explicit_bond_qc():
     assert qc['identity']['status']=='pass' and qc['bond_lengths']['status']=='pass'
     assert qc['stereo']['status']=='pass'
     # Break one explicit ring closure; unchanged QC must detect it.
-    broken=Chem.Mol(pose);ring_atom=record.ring_conformation['rings'][0]['atoms'][0]
+    broken=Chem.Mol(pose);ring_atom=record.molecule.GetRingInfo().AtomRings()[0][0]
     conf=broken.GetConformer();x,y,z=conf.GetAtomPosition(ring_atom);conf.SetAtomPosition(ring_atom,(x+2,y,z))
     bad,_=pose_qc(record.molecule,broken,origins,bond_reference(record.molecule),pose_atoms,{},job,{'raw_boundary_violations':[]},1)
     assert bad['bond_lengths']['status']=='fail'
@@ -319,6 +314,19 @@ def test_mock_transaction_manifest_claim_tamper_and_legacy_optional(tmp_path):
     # Historical v1 readers do not require optional annotations to exist.
     legacy=rewrite_manifest(corrupt,tmp_path,lambda m:m.pop('ligand_ring_conformation'))
     assert 'ligand_ring_conformation' not in read_checked_manifest(legacy,tmp_path)
+
+
+
+def test_historical_seven_ring_manifest_remains_readable(tmp_path):
+    from aidd_docking.preparation.workflow import read_checked_manifest
+    data,record=eam()
+    expected=_legacy_ring_metadata(record.molecule,'sdf_3d_trusted')
+    pair=mock_pair(tmp_path,data)
+    legacy=rewrite_manifest(pair,tmp_path,lambda m:m.update(ligand_ring_conformation=expected))
+    assert read_checked_manifest(legacy,tmp_path)['ligand_ring_conformation']==expected
+    corrupt=rewrite_manifest(legacy,tmp_path,lambda m:m['ligand_ring_conformation']['rings'][0]['atoms'].pop())
+    with pytest.raises(PreparationError) as error:read_checked_manifest(corrupt,tmp_path)
+    assert error.value.code=='PAIR_RING_METADATA'
 
 
 def test_historical_small_ligand_manifest_without_optional_annotations(tmp_path):

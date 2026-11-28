@@ -80,7 +80,7 @@ def inspect_ligand(data: bytes, intent: str, *, declared_stereo: dict | None = N
                 raise PreparationError("LIGAND_CHEMISTRY", "Unsupported element, isotope, radical or dummy atom; provide reviewed input")
             if str(atom.GetChiralTag()) not in ('CHI_UNSPECIFIED', 'CHI_TETRAHEDRAL_CW', 'CHI_TETRAHEDRAL_CCW'):
                 raise PreparationError("LIGAND_STEREO", "Unsupported stereochemical class")
-        ring_conformation = fixed_ring_metadata(mol, intent)
+        ring_conformation = fixed_ring_metadata(mol)
         for stereo in Chem.FindPotentialStereo(mol):
             if str(stereo.type) not in ('Atom_Tetrahedral', 'Bond_Double') or str(stereo.specified) != 'Specified':
                 raise PreparationError("LIGAND_STEREO", "Unspecified or unsupported stereochemistry; supply an explicit state")
