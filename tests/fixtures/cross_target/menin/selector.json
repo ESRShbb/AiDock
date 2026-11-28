@@ -1,0 +1,13 @@
+{
+  "model": 1,
+  "chains": [
+    "A"
+  ],
+  "reference": {
+    "chain": "A",
+    "number": "601",
+    "insertion": "",
+    "name": "OQ4"
+  },
+  "reference_altloc": ""
+}

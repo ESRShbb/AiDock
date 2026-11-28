@@ -1,0 +1,10 @@
+include README.md LICENSE CHANGELOG.md DATA.md THIRD_PARTY_NOTICES.md
+recursive-include environment *.explicit
+recursive-include examples *.toml
+recursive-include docs *.md
+recursive-include tests *.py
+recursive-include tests/fixtures/cross_target *.pdb *.sdf *.json
+include skills/aidock/SKILL.md
+include examples/agent-handoff/decision-worksheet.blank.json
+include examples/agent-handoff/BRD4_PUBLIC_INPUTS.md
+include .gitignore

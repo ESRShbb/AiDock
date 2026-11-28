@@ -1,0 +1,86 @@
+"schema" = "aidd-single-entry-v2"
+"limitations" = ["Declared standard charged/HIE/CYS and charged fragment ends are engineering assumptions, not experimental pH or receptor acceptance.", "Original complex selection and omitted noncoordinating water/salt detailed in receptor-lineage; pocket-local missing-loop geometry unknown.", "A4 and A172-A176 contain zero-occupancy unobserved modeled coordinates; A173 is pocket-local. No experimental position is asserted.", "Engineering example: chain A and explicitly selected ligand."]
+["job"]
+"case_id" = "P38"
+"job_id" = "P38-example"
+"ligand_state_id" = "supplied"
+["receptor"]
+"path" = "complex.pdb"
+"sha256" = "c6fa08f3c26c99b8b8ee78862129103d2ee5ea937160d32e5148777093c05074"
+"selection" = "complex_protein"
+["receptor"."state"]
+"source_sha256" = "c6fa08f3c26c99b8b8ee78862129103d2ee5ea937160d32e5148777093c05074"
+"chains" = ["A"]
+"disulfides" = []
+"ionization_confirmed" = true
+["receptor"."state"."termini"]
+["receptor"."state"."termini"."A"]
+"n" = "charged"
+"c" = "charged"
+["receptor"."state"."template_policy"]
+"preset" = "standard_charged_v1"
+["receptor"."state"."template_policy"."overrides"]
+"A:39" = "CYS"
+"A:64" = "HIE"
+"A:77" = "HIE"
+"A:80" = "HIE"
+"A:107" = "HIE"
+"A:119" = "CYS"
+"A:126" = "HIE"
+"A:142" = "HIE"
+"A:148" = "HIE"
+"A:162" = "CYS"
+"A:174" = "HIE"
+"A:199" = "HIE"
+"A:211" = "CYS"
+"A:228" = "HIE"
+"A:305" = "HIE"
+"A:312" = "HIE"
+["ligand"]
+"path" = "SB2.sdf"
+"sha256" = "c031fc9a9ff4dc07e78746155d4e056972adf1f5f435422b9419ec39a818c267"
+"source_intent" = "sdf_3d_trusted"
+"selection" = "complex_reference"
+["ligand"."state"]
+"source_sha256" = "c031fc9a9ff4dc07e78746155d4e056972adf1f5f435422b9419ec39a818c267"
+"state_id" = "supplied"
+"confirmed" = true
+"stereo_method" = "rdkit_accurate_cip_v1"
+["ligand"."state"."stereo"]
+"atom:1" = "S"
+["repair"]
+"mode" = "pocket_aware"
+"occupancy_profile" = "retain_zero_occupancy_as_unobserved_model_v1"
+"reason" = "Explicit charged fragment ends; retain all original polymer atoms and gaps without loop modeling; pocket geometry unknown"
+["repair"."altloc_choices"]
+["site"]
+"method" = "explicit"
+"center" = [2.7144814814814815, 14.685592592592593, 28.52377777777778]
+"size" = [21.375, 25.125, 15.375]
+"frame_id" = "P38-crystal-frame"
+"frame_source" = "Original deposited crystal ligand and polymer; common crystallographic frame"
+"confirmed" = true
+["vina"]
+"seed" = 20260806
+"seed_source" = "docs/HANDOFF.md:RIGID-2 seed provenance (2026-08-06)"
+"seed_policy" = "frozen"
+"exhaustiveness" = 16
+"num_modes" = 20
+"cpu" = 1
+"energy_range" = 3
+["authorization"]
+"allow_execute" = false
+["complex"]
+"model" = 1
+"chains" = ["A"]
+"reference_altloc" = ""
+"dry_receptor" = true
+"exclude_residues" = []
+["complex"."reference"]
+"chain" = "A"
+"number" = "800"
+"insertion" = ""
+"name" = "SB2"
+["complex"."authority"]
+"path" = "SB2.sdf"
+"sha256" = "c031fc9a9ff4dc07e78746155d4e056972adf1f5f435422b9419ec39a818c267"

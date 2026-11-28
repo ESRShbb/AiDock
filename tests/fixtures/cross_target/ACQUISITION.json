@@ -1,0 +1,216 @@
+{
+  "schema_id": "aidock-public-fixture-acquisition-v1",
+  "scope": "Nine unchanged original responses, copied without molecular transformations",
+  "policy_checked_on": "2026-11-27",
+  "policies": [
+    "https://www.wwpdb.org/about/usage-policies",
+    "https://www.rcsb.org/pages/policies"
+  ],
+  "not_authentication": "Retained response receipts/hashes prove local lineage, not a new anonymous acquisition or provider signature",
+  "records": [
+    {
+      "target": "BRD4",
+      "file": "complex.pdb",
+      "pdb_id": "3P5O",
+      "ccd_id": "EAM",
+      "source_url": "https://files.rcsb.org/download/3P5O.pdb",
+      "retrieved_at_utc": "2026-11-24T09:54:37.550743+00:00",
+      "http_status_recorded": 200,
+      "sha256": "bdb7896d73822aba8aaeceec90f2834e6f368f43c0f658556392586393d0996a",
+      "size_bytes": 147339,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/3P5O",
+      "original_structure_publication_doi": [
+        "10.1038/NATURE09589                                          "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "BRD4",
+      "file": "authority_ideal.sdf",
+      "pdb_id": "3P5O",
+      "ccd_id": "EAM",
+      "source_url": "https://files.rcsb.org/ligands/download/EAM_ideal.sdf",
+      "retrieved_at_utc": "2026-11-24T09:54:37.875560+00:00",
+      "http_status_recorded": 200,
+      "sha256": "069be82d4f51515b7e940546d363d4d833db4be2ce3ffcafb9c95229634fd9f9",
+      "size_bytes": 3671,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/3P5O",
+      "original_structure_publication_doi": [
+        "10.1038/NATURE09589                                          "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "BRD4",
+      "file": "instance.sdf",
+      "pdb_id": "3P5O",
+      "ccd_id": "EAM",
+      "source_url": "https://models.rcsb.org/v1/3p5o/ligand?auth_asym_id=A&auth_seq_id=1&label_asym_id=B&model_nums=1&encoding=sdf",
+      "retrieved_at_utc": "2026-11-24T09:54:38.408212+00:00",
+      "http_status_recorded": 200,
+      "sha256": "be475c6a680d5db7731ad19baa4018e3051af509c31199d31af5b46ed6245a9d",
+      "size_bytes": 3561,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+      "public_structure_record": "https://www.rcsb.org/structure/3P5O",
+      "original_structure_publication_doi": [
+        "10.1038/NATURE09589                                          "
+      ],
+      "response_metadata": {
+        "model_server_result.job_id": "OZPyxm8-aYKeOfzoV-b1SA",
+        "model_server_result.datetime_utc": "2026-11-24 09:54:38",
+        "model_server_result.server_version": "0.9.13",
+        "model_server_result.source_id": "pdb-bcif",
+        "model_server_result.entry_id": "3p5o",
+        "query_params": {
+          "label_asym_id": "B",
+          "auth_asym_id": "A",
+          "auth_seq_id": 1
+        }
+      },
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "ERalpha",
+      "file": "complex.pdb",
+      "pdb_id": "3ERT",
+      "ccd_id": "OHT",
+      "source_url": "https://files.rcsb.org/download/3ERT.pdb",
+      "retrieved_at_utc": "2026-11-24T09:56:19.897601+00:00",
+      "http_status_recorded": 200,
+      "sha256": "9810b43b6956ef1d85d0e3760a1c24189d58f0ea956820927549b56e7f44b5f3",
+      "size_bytes": 202986,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/3ERT",
+      "original_structure_publication_doi": [
+        "10.1016/S0092-8674(00)81717-1                                "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "ERalpha",
+      "file": "authority_ideal.sdf",
+      "pdb_id": "3ERT",
+      "ccd_id": "OHT",
+      "source_url": "https://files.rcsb.org/ligands/download/OHT_ideal.sdf",
+      "retrieved_at_utc": "2026-11-24T09:56:20.403850+00:00",
+      "http_status_recorded": 200,
+      "sha256": "81a88179ecbcdf8e41f04253f9b7e3cce0616c6a501e440e298010e9a497b8a6",
+      "size_bytes": 4060,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/3ERT",
+      "original_structure_publication_doi": [
+        "10.1016/S0092-8674(00)81717-1                                "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "ERalpha",
+      "file": "instance.sdf",
+      "pdb_id": "3ERT",
+      "ccd_id": "OHT",
+      "source_url": "https://models.rcsb.org/v1/3ert/ligand?auth_asym_id=A&auth_seq_id=600&label_asym_id=B&model_nums=1&encoding=sdf",
+      "retrieved_at_utc": "2026-11-24T09:56:21.139476+00:00",
+      "http_status_recorded": 200,
+      "sha256": "bfc209a7e51e54719f9857729858ed43d3c6c1047b8bc2c88a83a7d875fdf1d0",
+      "size_bytes": 3449,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+      "public_structure_record": "https://www.rcsb.org/structure/3ERT",
+      "original_structure_publication_doi": [
+        "10.1016/S0092-8674(00)81717-1                                "
+      ],
+      "response_metadata": {
+        "model_server_result.job_id": "Joo4D9PKgE7k9OlVuHzBng",
+        "model_server_result.datetime_utc": "2026-11-24 09:56:21",
+        "model_server_result.server_version": "0.9.13",
+        "model_server_result.source_id": "pdb-bcif",
+        "model_server_result.entry_id": "3ert",
+        "query_params": {
+          "label_asym_id": "B",
+          "auth_asym_id": "A",
+          "auth_seq_id": 600
+        }
+      },
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "menin",
+      "file": "complex.pdb",
+      "pdb_id": "7UJ4",
+      "ccd_id": "OQ4",
+      "source_url": "https://files.rcsb.org/download/7UJ4.pdb",
+      "retrieved_at_utc": "2026-11-24T09:58:03.511268+00:00",
+      "http_status_recorded": 200,
+      "sha256": "30b59fe89652b559d15b99abd77d3586dde8418c26259014d55f972ab7ecd2b6",
+      "size_bytes": 673434,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/7UJ4",
+      "original_structure_publication_doi": [
+        "10.1038/S41586-023-05755-9                                   "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "menin",
+      "file": "authority_ideal.sdf",
+      "pdb_id": "7UJ4",
+      "ccd_id": "OQ4",
+      "source_url": "https://files.rcsb.org/ligands/download/OQ4_ideal.sdf",
+      "retrieved_at_utc": "2026-11-24T09:58:04.793871+00:00",
+      "http_status_recorded": 200,
+      "sha256": "3b3eccd3b82d46332be2682c1574df0d7c71d89c0f352cb4d295383d4884fc18",
+      "size_bytes": 6342,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+      "public_structure_record": "https://www.rcsb.org/structure/7UJ4",
+      "original_structure_publication_doi": [
+        "10.1038/S41586-023-05755-9                                   "
+      ],
+      "response_metadata": {},
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    },
+    {
+      "target": "menin",
+      "file": "instance.sdf",
+      "pdb_id": "7UJ4",
+      "ccd_id": "OQ4",
+      "source_url": "https://models.rcsb.org/v1/7uj4/ligand?auth_asym_id=A&auth_seq_id=601&label_asym_id=C&model_nums=1&encoding=sdf",
+      "retrieved_at_utc": "2026-11-24T09:58:05.346122+00:00",
+      "http_status_recorded": 200,
+      "sha256": "4ef06740774a5ba27a894cbfe793329ef75fb854155f03af93c60ca2ec46f595",
+      "size_bytes": 4872,
+      "original_acquisition_receipt_sha256": "649a201d7463d7165a4c9649e970363056f4f60d94aebbbb7b630f8b58f60006",
+      "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+      "public_structure_record": "https://www.rcsb.org/structure/7UJ4",
+      "original_structure_publication_doi": [
+        "10.1038/S41586-023-05755-9                                   "
+      ],
+      "response_metadata": {
+        "model_server_result.job_id": "aNeWloYaTRAKLvcLvyHDMg",
+        "model_server_result.datetime_utc": "2026-11-24 09:58:05",
+        "model_server_result.server_version": "0.9.13",
+        "model_server_result.source_id": "pdb-bcif",
+        "model_server_result.entry_id": "7uj4",
+        "query_params": {
+          "label_asym_id": "C",
+          "auth_asym_id": "A",
+          "auth_seq_id": 601
+        }
+      },
+      "license_basis": "PDB archive / RCSB archive-derived API data; CC0-1.0 policy, external-resource exception does not supply these files"
+    }
+  ]
+}

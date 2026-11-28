@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pkg:aidd_docking/review/schemas/review_artifact_bundle.v0.json",
+  "title": "ReviewArtifactBundle",
+  "description": "One reviewable pose plus every artifact needed to review it. Tentative working version; no stability claim is made.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "bundle_schema_version",
+    "source_engine_id",
+    "source_engine_api_version",
+    "source_result_schema_version",
+    "case_id",
+    "job_id",
+    "pose_id",
+    "artifacts",
+    "protocol_provenance",
+    "environment_provenance",
+    "source_result_digest",
+    "bundle_digest"
+  ],
+  "properties": {
+    "bundle_schema_version": {
+      "const": "aidd.docking.review.bundle.v0",
+      "description": "Unknown values fail closed; round 1 implements this version only."
+    },
+    "source_engine_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Engine plugin that produced the source result."
+    },
+    "source_engine_api_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_result_schema_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Schema version of the engine result this bundle was derived from."
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pose_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exactly one pose per bundle."
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/artifactRef"
+      },
+      "description": "Every required kind must be present; each artifact is hashed against its recorded digest at verification time."
+    },
+    "protocol_provenance": {
+      "type": "object",
+      "description": "Free-form protocol metadata; keys naming a path must hold portable relative paths."
+    },
+    "environment_provenance": {
+      "type": "object",
+      "description": "Free-form environment metadata; keys naming a path must hold portable relative paths."
+    },
+    "source_result_digest": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "Digest of the engine result this bundle was derived from."
+    },
+    "bundle_digest": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "Canonical payload digest of this document with bundle_digest excluded."
+    }
+  },
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\:\\u0000]+$",
+      "description": "POSIX relative path under the bundle root. No leading '/', no drive letter, no backslash, no '..' component."
+    },
+    "artifactKind": {
+      "enum": [
+        "prepared_receptor_pdb",
+        "one_pose_sdf",
+        "authoritative_ligand_sdf",
+        "run_manifest",
+        "target_profile",
+        "reference_ligand"
+      ]
+    },
+    "artifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "relative_path",
+        "sha256",
+        "size_bytes",
+        "media_type",
+        "producer"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/artifactKind"
+        },
+        "relative_path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "producer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_id": {
+          "type": ["string", "null"],
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

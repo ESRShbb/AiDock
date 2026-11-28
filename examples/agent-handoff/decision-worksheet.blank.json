@@ -1,0 +1,51 @@
+{
+  "document_role": "Human decision sidecar; not a runtime schema/config/permission token",
+  "status": "UNRESOLVED_NOT_EXECUTABLE",
+  "protocol": {
+    "owner_scope_ref": null,
+    "decision_delegate": null,
+    "authorized_stages": null,
+    "budgets": null,
+    "freeze_utc": null,
+    "remote_equivalent_tie_convention": null
+  },
+  "inputs": [
+    {
+      "role": null,
+      "path": null,
+      "sha256": null,
+      "size_bytes": null
+    }
+  ],
+  "preflight_ref": {
+    "path": null,
+    "sha256": null,
+    "stderr_path": null,
+    "exit_code": null
+  },
+  "decisions": [
+    {
+      "target_id": null,
+      "category": null,
+      "observed_evidence": null,
+      "alternatives": [],
+      "choice": null,
+      "rationale": null,
+      "uncertainty": null,
+      "config_field": null,
+      "decision_status": "UNRESOLVED"
+    }
+  ],
+  "modeled_config_ref": null,
+  "plan_ref": null,
+  "authorized_config_ref": null,
+  "authorized_diff": null,
+  "external_freeze_ref": null,
+  "notes": [
+    "Null means unknown/unfilled, not zero, false, absent or chosen. Empty arrays do not prove examined absence.",
+    "target_id retains exact model/chain/number/insertion/name/altloc as applicable; observed_evidence cites source file/report issue/record and units.",
+    "Cover every finding; group routine materially equivalent items with exact membership, not individual pointer graphs. Keep local exceptions separate.",
+    "Record exact config field/value in config_field, and authorization false-to-true/optional verified binary-path changes in authorized_diff.",
+    "Freeze externally; do not put a file's own hash inside itself. Later outputs get new receipts; never backfill pre-score decisions."
+  ]
+}

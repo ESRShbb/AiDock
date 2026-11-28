@@ -1,0 +1,125 @@
+{
+  "BRD4": {
+    "complex.pdb": {
+      "sha256": "bdb7896d73822aba8aaeceec90f2834e6f368f43c0f658556392586393d0996a",
+      "size_bytes": 147339,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3P5O",
+        "ccd_id": "EAM",
+        "source_url": "https://files.rcsb.org/download/3P5O.pdb",
+        "retrieved_at_utc": "2026-11-24T09:54:37.550743+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "authority_ideal.sdf": {
+      "sha256": "069be82d4f51515b7e940546d363d4d833db4be2ce3ffcafb9c95229634fd9f9",
+      "size_bytes": 3671,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3P5O",
+        "ccd_id": "EAM",
+        "source_url": "https://files.rcsb.org/ligands/download/EAM_ideal.sdf",
+        "retrieved_at_utc": "2026-11-24T09:54:37.875560+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "instance.sdf": {
+      "sha256": "be475c6a680d5db7731ad19baa4018e3051af509c31199d31af5b46ed6245a9d",
+      "size_bytes": 3561,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3P5O",
+        "ccd_id": "EAM",
+        "source_url": "https://models.rcsb.org/v1/3p5o/ligand?auth_asym_id=A&auth_seq_id=1&label_asym_id=B&model_nums=1&encoding=sdf",
+        "retrieved_at_utc": "2026-11-24T09:54:38.408212+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    }
+  },
+  "ERalpha": {
+    "complex.pdb": {
+      "sha256": "9810b43b6956ef1d85d0e3760a1c24189d58f0ea956820927549b56e7f44b5f3",
+      "size_bytes": 202986,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3ERT",
+        "ccd_id": "OHT",
+        "source_url": "https://files.rcsb.org/download/3ERT.pdb",
+        "retrieved_at_utc": "2026-11-24T09:56:19.897601+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "authority_ideal.sdf": {
+      "sha256": "81a88179ecbcdf8e41f04253f9b7e3cce0616c6a501e440e298010e9a497b8a6",
+      "size_bytes": 4060,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3ERT",
+        "ccd_id": "OHT",
+        "source_url": "https://files.rcsb.org/ligands/download/OHT_ideal.sdf",
+        "retrieved_at_utc": "2026-11-24T09:56:20.403850+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "instance.sdf": {
+      "sha256": "bfc209a7e51e54719f9857729858ed43d3c6c1047b8bc2c88a83a7d875fdf1d0",
+      "size_bytes": 3449,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "3ERT",
+        "ccd_id": "OHT",
+        "source_url": "https://models.rcsb.org/v1/3ert/ligand?auth_asym_id=A&auth_seq_id=600&label_asym_id=B&model_nums=1&encoding=sdf",
+        "retrieved_at_utc": "2026-11-24T09:56:21.139476+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    }
+  },
+  "menin": {
+    "complex.pdb": {
+      "sha256": "30b59fe89652b559d15b99abd77d3586dde8418c26259014d55f972ab7ecd2b6",
+      "size_bytes": 673434,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "7UJ4",
+        "ccd_id": "OQ4",
+        "source_url": "https://files.rcsb.org/download/7UJ4.pdb",
+        "retrieved_at_utc": "2026-11-24T09:58:03.511268+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "authority_ideal.sdf": {
+      "sha256": "3b3eccd3b82d46332be2682c1574df0d7c71d89c0f352cb4d295383d4884fc18",
+      "size_bytes": 6342,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "7UJ4",
+        "ccd_id": "OQ4",
+        "source_url": "https://files.rcsb.org/ligands/download/OQ4_ideal.sdf",
+        "retrieved_at_utc": "2026-11-24T09:58:04.793871+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    },
+    "instance.sdf": {
+      "sha256": "4ef06740774a5ba27a894cbfe793329ef75fb854155f03af93c60ca2ec46f595",
+      "size_bytes": 4872,
+      "provenance": {
+        "receipt": "ACQUISITION.json",
+        "pdb_id": "7UJ4",
+        "ccd_id": "OQ4",
+        "source_url": "https://models.rcsb.org/v1/7uj4/ligand?auth_asym_id=A&auth_seq_id=601&label_asym_id=C&model_nums=1&encoding=sdf",
+        "retrieved_at_utc": "2026-11-24T09:58:05.346122+00:00",
+        "derivation": "Byte-for-byte complete HTTP response copy; no graph, coordinate or header edits; ModelServer selected the recorded archive atom_site instance; dynamic job/timing metadata retained",
+        "rights_policy": "https://www.rcsb.org/pages/policies#usage"
+      }
+    }
+  }
+}

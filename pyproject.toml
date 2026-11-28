@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aidd-docking"
+version = "0.1.0a5"
+description = "AiDock: experimental known-pocket rigid docking with Vina"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = ["tomli>=2.0.1; python_version < '3.11'"]
+classifiers = ["Private :: Do Not Upload", "Development Status :: 3 - Alpha"]
+
+[project.scripts]
+aidd-docking = "aidd_docking.entry.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"aidd_docking.presentation" = ["assets/LICENSE", "assets/style.css", "assets/viewer.js"]
+"aidd_docking.review.schemas" = ["*.json"]

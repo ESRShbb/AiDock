@@ -1,0 +1,92 @@
+# BLANK, NOT RUNNABLE. Read skills/aidock/SKILL.md before filling manually.
+# No residue/component/model decisions have been made in this example.
+# Placeholder strings are intentionally invalid where numeric/boolean values are required.
+schema = "aidd-single-entry-v2"
+limitations = [] # Replace with actual reviewed assumptions, alternatives and residual uncertainty.
+
+[job]
+case_id = ""
+job_id = ""
+ligand_state_id = ""
+
+[receptor]
+path = "original/complex.pdb"
+sha256 = ""
+selection = "complex_protein"
+
+[receptor.state]
+source_sha256 = "" # User declaration binds original complex; existing intake binds selection later.
+chains = []
+disulfides = [] # Unfilled: do not interpret this as examined absence.
+ionization_confirmed = false
+
+[receptor.state.termini] # Add each actual chain table with explicitly reviewed n/c values.
+
+[receptor.state.template_policy]
+preset = "" # Choose the existing supported preset only after reviewing its charge/endpoint assumptions.
+
+[receptor.state.template_policy.overrides] # Every observed HIS/CYS needs an explicit supported base variant.
+
+[ligand]
+path = "original/authority.sdf" # Redocking form; independent ligand adaptation is in the skill field map.
+sha256 = ""
+source_intent = "sdf_3d_trusted"
+selection = "complex_reference"
+
+[ligand.state]
+source_sha256 = ""
+state_id = ""
+confirmed = false
+stereo_method = "rdkit_accurate_cip_v1"
+
+[ligand.state.stereo] # Fill actual checked source-index stereo; empty is not a perceived-state claim.
+# Verify preflight.json axes.ligand.evidence.stereo against the authority first.
+# "atom:<i>" = "R" uses a zero-based source atom index, including explicit H rows.
+# "bond:<i>-<j>" = "STEREOZ" uses ordered source atom indices (i < j).
+# Comments show syntax only; copy actual supported keys/values, not these placeholders.
+
+[repair]
+mode = "pocket_aware" # Existing atom-only mode, not loop generation; review before choosing it.
+reason = ""
+# occupancy_profile is deliberately omitted; never infer opt-in from its absence.
+
+[repair.altloc_choices] # Explicit choices from context; remote equivalent ties may use a recorded convention.
+
+[site]
+method = "reference_ligand"
+padding = 6.0
+frame_id = ""
+frame_source = ""
+confirmed = false
+
+[vina] # Existing fixed software intent, not permission for a job.
+seed = 20260806
+seed_source = "docs/HANDOFF.md:RIGID-2 seed provenance (2026-08-06)"
+seed_policy = "frozen"
+exhaustiveness = 16
+num_modes = 20
+cpu = 1
+energy_range = 3
+# executable = "/absolute/verified/bin/vina" # Optional verified path in the ONE authorized derivative.
+
+[authorization]
+allow_execute = false
+
+[complex]
+model = "REQUIRED_POSITIVE_INTEGER"
+chains = []
+reference_altloc = "REQUIRED_EXACT_LABEL_OR_BLANK"
+dry_receptor = "REQUIRED_REVIEWED_BOOLEAN" # Current workflow accepts true only; review water/role effects first.
+exclude_residues = [] # Unfilled: not permission to remove all components or a claim none need a decision.
+# Format only; replace actual IDs/reason after role/link/contact review, never copy placeholders:
+# exclude_residues = [{instance={chain="<chain>",number="<number>",insertion="",name="<name>"},reason="<evidence-based rationale>"}]
+
+[complex.reference]
+chain = ""
+number = ""
+insertion = ""
+name = ""
+
+[complex.authority]
+path = "original/authority.sdf"
+sha256 = ""
