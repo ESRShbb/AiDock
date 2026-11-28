@@ -177,6 +177,15 @@ box extent/reference atoms, not center; missing-loop location stays unknown.
 A reviewer must be
 able to distinguish observations from assumptions without reading an answer key.
 
+### Continue from a review-required report
+
+When someone asks for the normal known-pocket, rigid, dry workflow, use
+[the preflight-to-plan decision guide](references/preflight-to-plan.md) to
+resolve delegated routine choices, preserve remaining limitations and map
+decisions into the existing worksheet and config. Use the same validators and
+stop conditions defined here. A review-required report alone does not imply
+a user confirmation; ask only about a remaining material choice.
+
 ## 3. Map decisions to the existing v2 config
 
 Copy `reviewed-v2.blank.toml` and fill it manually from the worksheet. It is
