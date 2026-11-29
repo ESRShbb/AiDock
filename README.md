@@ -128,16 +128,14 @@ method; a missing sidechain is a specific review decision. Metals/LINK, CIP
 budget exhaustion and >30 A site edges remain blockers. Do not shrink a box,
 remove a component or truncate a receptor to make this report pass.
 
-Seven-membered SSSR rings have one narrow supported path: supplied trusted 3D,
-no ring >=8, each seven-ring orthofused at exactly two atoms/one bond to every
-intersecting ring, at least two distinct five/six-ring fusion partners, and at
-most two non-fused sp3 ring atoms. Spiro/bridged/unverified patterns and
-SMILES/2D generation remain unsupported. This subset is **not a rigidity
-theorem**: the supplied pucker stays fixed; no pucker sampling is done. New
-preparation manifests carry checked optional `ligand_ring_conformation` and a
-warning. Old manifests without it stay readable. The CIP algorithm and its
-100000-iteration limit, 15–30 A box policy, scoring and all QC thresholds are
-unchanged. A declared stereo mismatch fails; an independently declared valid R
+Ligand checks do not reject a molecule based on ring size or topology. The
+existing input routes and chemistry checks still apply: preserve trusted 3D,
+or use the existing 3D generation route for SMILES/2D. A passing preflight
+does not establish successful generation, parameterization or docking. The
+rigid backend uses the ring conformations provided to it, with no ring-pucker
+sampling. Preparation manifests record this limitation and check older
+ring-policy annotations when present. The CIP algorithm and its
+100000-iteration limit, 15–30 A box policy, scoring and QC are unchanged. A declared stereo mismatch fails; an independently declared valid R
 enantiomer is not forbidden just for being R.
 
 Read-only diagnostics do not approve a model or authorize a job. Operate only

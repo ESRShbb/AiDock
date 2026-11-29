@@ -88,8 +88,7 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
 
     def failure(axis, exc):
         finding(axis, exc.code, str(exc), evidence=getattr(exc, 'evidence', {}),
-                decision='unsupported_use_another_method' if exc.code in
-                    ('LIGAND_CIP_BUDGET', 'LIGAND_MACROCYCLE', 'LIGAND_RING_TOPOLOGY') else 'input_fix')
+                decision='unsupported_use_another_method' if exc.code == 'LIGAND_CIP_BUDGET' else 'input_fix')
 
     def skipped(axis, upstream):
         axes[axis] = {'status': 'NOT_ASSESSED', 'evidence': {'upstream_codes': list(dict.fromkeys(upstream)),
@@ -103,7 +102,7 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
              'stereo': ligand.stereo, 'ring_conformation': ligand.ring_conformation,
              'authority_format_normalization': formatting, 'coordinate_generation': False}}
         if ligand.ring_conformation:
-            finding('ligand', 'FIXED_RING_CONFORMATION', 'Supplied seven-ring pucker is fixed; no pucker sampling or rigidity proof.',
+            finding('ligand', 'FIXED_RING_CONFORMATION', 'The rigid backend keeps its input ring conformations fixed; no ring-pucker sampling.',
                     evidence=ligand.ring_conformation, decision='reviewed_modeling_choice', status='WARNING')
     except PreparationError as exc:
         failure('ligand', exc)

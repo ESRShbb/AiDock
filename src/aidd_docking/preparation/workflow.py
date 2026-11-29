@@ -324,13 +324,13 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
             raise PreparationError('PAIR_SOURCE_MISMATCH', 'Manifest source_digests differ from raw/request/state bytes')
         retained_record = _diagnose_retained_sources(request, data['receptor_source_pdb'], data[raw_kind])
         if 'ligand_ring_conformation' in manifest:
-            from .rings import check_ring_metadata
+            from .rings import check_retained_ring_metadata
             # Optional on historical manifests. A claimed policy must match
             # both checked raw source and retained authoritative coordinates.
             for payload, intent in ((data[raw_kind], request.source_intent),
                                     (data['ligand_authoritative'], 'sdf_3d_trusted')):
                 ring_record = inspect_ligand(payload, intent)
-                check_ring_metadata(manifest['ligand_ring_conformation'], ring_record.ring_conformation)
+                check_retained_ring_metadata(manifest['ligand_ring_conformation'], ring_record, intent)
         if 'stereochemistry' in manifest:
             # Optional on historical records; when claimed, annotation method,
             # provenance shape and declaration interpretation must agree.
@@ -710,7 +710,7 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
             from .rings import check_ring_metadata
             check_ring_metadata(ring_metadata, getattr(authoritative, 'ring_conformation', None))
             manifest['ligand_ring_conformation'] = ring_metadata
-            manifest['warnings'].append('Supported fused seven-ring: fixed supplied 3D pucker; no ring-pucker sampling. Eligibility is not a rigidity theorem.')
+            manifest['warnings'].append('Rigid backend: fixed input ring conformations; no ring-pucker sampling.')
         if source_annotation or authoritative_annotation:
             if not source_annotation or not authoritative_annotation:
                 raise PreparationError('PAIR_STEREO_METADATA','Source/authoritative annotation evidence is incomplete',blocked=False)

@@ -1,10 +1,21 @@
-"""Conservative SSSR eligibility; supplied conformation is fixed, not sampled."""
+"""Describe fixed-ring behavior without using ring topology as an eligibility gate."""
 from .contracts import PreparationError
 
-POLICY = 'trusted_3d_orthofused_seven_v1'
+LEGACY_POLICY = 'trusted_3d_orthofused_seven_v1'
 
 
-def fixed_ring_metadata(mol, intent):
+def fixed_ring_metadata(mol):
+    """Describe the rigid backend model, not ligand or backend acceptance."""
+    sizes = sorted(len(ring) for ring in mol.GetRingInfo().AtomRings())
+    if not sizes:
+        return None
+    return {'policy': 'fixed_ring_v2', 'ring_basis': 'RDKit AtomRings',
+            'ring_sizes': sizes, 'conformation': 'fixed_input_to_backend',
+            'pucker_sampling': False}
+
+
+def _legacy_ring_metadata(mol, intent):
+    """Recompute historical manifest claims only; never gate new inputs."""
     rings = tuple(tuple(r) for r in mol.GetRingInfo().AtomRings())
     bonds = tuple(tuple(r) for r in mol.GetRingInfo().BondRings())
     if any(len(r) >= 8 for r in rings):
@@ -41,7 +52,7 @@ def fixed_ring_metadata(mol, intent):
         records.append({'atoms': sorted(atoms), 'bonds': sorted(edge_ids),
                         'fusion_partners': [sorted(rings[j]) for j in partners],
                         'nonfused_sp3_atoms': nonfused_sp3})
-    return {'policy': POLICY, 'ring_basis': 'RDKit AtomRings/BondRings', 'rings': records,
+    return {'policy': LEGACY_POLICY, 'ring_basis': 'RDKit AtomRings/BondRings', 'rings': records,
             'conformation': 'fixed_supplied_3d', 'pucker_sampling': False,
             'limitation': 'conservative supported subset; not a rigidity theorem or sampled ring ensemble'}
 
@@ -51,3 +62,14 @@ def check_ring_metadata(claimed, expected):
     import json
     if expected is None or json.dumps(claimed, sort_keys=True, allow_nan=False) != json.dumps(expected, sort_keys=True, allow_nan=False):
         raise PreparationError('PAIR_RING_METADATA', 'Fixed-ring claim differs from retained authoritative graph/intent')
+
+
+def check_retained_ring_metadata(claimed, record, intent):
+    if isinstance(claimed, dict) and claimed.get('policy') == LEGACY_POLICY:
+        try:
+            expected = _legacy_ring_metadata(record.molecule, intent)
+        except PreparationError as exc:
+            raise PreparationError('PAIR_RING_METADATA', 'Historical fixed-ring claim does not match retained chemistry') from exc
+    else:
+        expected = record.ring_conformation
+    check_ring_metadata(claimed, expected)
