@@ -21,8 +21,13 @@ available offline. Do not copy an old installed skill over a new release silentl
 For a request to dock a protein and small molecule at a known site, the
 default deliverable is actual docked poses, quality-control status and a
 user-facing result. A direct request to run a complete docking job can cover
-one end-to-end dispatch under the host's permissions: resolve routine choices,
-plan, run, check and present. A request only to plan, review or stage inputs
+one end-to-end dispatch: resolve routine choices, plan, run, check and report.
+Host permissions constrain this scope; they do not grant it. For an explicitly
+requested single full job with no narrower limits, record one input pair and
+site, one runner version probe, one docking attempt, zero retries and zero
+extra probes or figure ranks unless requested. Return the checked pose files
+and report. Extra cases, installation, structure substitution and publication
+are outside this default. A request only to plan, review or stage inputs
 ends at that boundary. The skill never grants permission itself.
 
 **Check scope once up front:** record covered stages, routine modeling choices,
@@ -186,7 +191,8 @@ When someone asks for the normal known-pocket, rigid, dry workflow, use
 resolve routine choices, preserve remaining limitations and map decisions
 into the existing worksheet and config. A review-required report tells the
 Agent what to investigate. For a full-case request, move on to execution once
-the no-execute plan and the handoff checks below pass. Ask a focused
+the no-execute plan and the handoff checks below pass and the worksheet has
+no material unresolved decision. `planned` with empty blockers is not model approval. Ask a focused
 question only if investigation leaves a material choice unresolved.
 
 ## 3. Map decisions to the existing v2 config
@@ -231,8 +237,9 @@ Do not guess `"0" = "S"` or invent a map when ligand diagnosis is blocked.
 For redocking declare source-authority indices; inputs checks them before mapping
 to original reference coordinates and records effective indices. Do not edit the
 frozen modeled config between inputs and run to substitute remapped keys.
-Before freezing, compare the parsed TOML stereo map with the verified
-source-authority map for that ligand; neither comments nor a successful
+Before freezing, compare the parsed TOML stereo map and `stereo_method` with
+the verified map and method for the actual docking ligand (not another
+reference molecule); neither comments nor a successful
 `plan` establish that the map was populated correctly.
 
 Frame labels or proximity alone do not prove a common frame. Bind original

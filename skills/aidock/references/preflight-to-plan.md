@@ -1,6 +1,6 @@
 # Turn preflight findings into a reviewed plan
 
-Use this reference when the user delegates known-pocket, rigid, dry docking and provides no conflicting modeling requirements. It does not change supported chemistry or grant permission. Follow explicit user requirements first. The no-execute plan is a checkpoint. If the user requested a full docking job, advance to the authorized run and result delivery once the checks in the main skill pass. For explicit plan-only scope, stop at the plan.
+Use this reference when the user delegates known-pocket, rigid, dry docking and provides no conflicting modeling requirements. It does not change supported chemistry or grant permission. Follow explicit user requirements first. The no-execute plan is a checkpoint. If the user requested a full docking job, advance to the authorized run and result delivery once the checks in the main skill pass. For review-only or plan-only scope, stop at the requested boundary. For inputs-only scope, stop after authorized inputs; never launch docking. A successful plan cannot override an unresolved worksheet decision.
 
 1. Separate tool verdicts from modeling work. An explicit unsupported or invalid-input finding is a stop for that route. A review-required finding is a task: investigate it and write down its resolution, not a request to ask automatically. Missing evidence is not a pass.
 2. Preserve PASS findings and bind the exact sources. Check meaningful review findings against the raw source and site-bound report. Use one decision row per meaningful exception; group only verified equivalent routine items. Each row names the source evidence, choice, rationale, remaining uncertainty and existing config field.
@@ -17,10 +17,14 @@ Use this reference when the user delegates known-pocket, rigid, dry docking and 
    atoms and check what is known about the missing segment's role. Report the
    distances as distances to observed atoms only. Neither distance nor the box
    boundary alone resolves a missing segment's effect.
-2. Continue without a separate approval when observed atoms define the
-   requested pocket, the observed and available structural evidence does not
-   identify a material feature that requires the missing segment, and the
-   observed fragments have supported endpoint states. Use the existing
+2. Continue without a separate approval when positive structural evidence
+   supports the observed-fragment approximation for this question. Identify
+   which observed atoms define the relevant pocket features and why they
+   suffice despite the gap. Check each artificial charged end and planned OXT
+   for plausible effects on contacts, electrostatics and pocket shape. A
+   supported endpoint template is not evidence of a benign pocket effect.
+   If the missing feature or endpoint effect remains materially uncertain,
+   stop before execution; absence of coordinates is not evidence of absence. Use the existing
    `pocket_aware` path, explicitly record the supported charged fragment
    endpoints and required atom-only completions, and leave missing residues
    unmodeled. Put the rationale in the worksheet and `repair.reason`; record
