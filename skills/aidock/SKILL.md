@@ -1,6 +1,6 @@
 ---
 name: aidock
-description: "Operate the AiDock known-pocket rigid-docking workflow from explicit original inputs: read-only preflight, evidence-led receptor decisions, v2 handoff, authorized execution and pose presentation. Use for AiDock case setup/review; not for unknown-pocket search, method validation or platform implementation."
+description: "Take an AiDock known-pocket rigid-docking request from original inputs to checked poses and a user-facing result. Resolve routine preparation decisions from evidence; also use for explicit plan-only or inputs-only work. Not for unknown-pocket search, method validation or platform implementation."
 ---
 
 # AiDock operator skill
@@ -18,17 +18,19 @@ matching extracted source beside the installed wheel so its instructions and
 and [blank v2 config](../../examples/agent-handoff/reviewed-v2.blank.toml) remain
 available offline. Do not copy an old installed skill over a new release silently.
 
-Use this skill when asked to set up/review an AiDock known-pocket case, make
-supported receptor decisions under a delegated protocol, trace a v2 handoff or
-operate an explicitly authorized run/presentation. It may propose a next step;
-it never grants permission itself. **Check scope once up front:** record allowed
-stages, routine modeling delegation, setup/read-only checks, exact Vina/probe
-budget, retry limit and presentation/rank budget. One end-to-end dispatch can
-cover preflight → decisions → plan → inputs/run → present → figures/reopen.
-Continue through covered stages without new per-step/per-residue approval.
-Inputs-only scope ends after inputs. Stop on an out-of-scope action, exhausted
-budget, failure or consequential unresolved/unrepresentable choice; no hidden
-retry, added case, installation or publication.
+For a request to dock a protein and small molecule at a known site, the
+default deliverable is actual docked poses, quality-control status and a
+user-facing result. A direct request to run a complete docking job can cover
+one end-to-end dispatch under the host's permissions: resolve routine choices,
+plan, run, check and present. A request only to plan, review or stage inputs
+ends at that boundary. The skill never grants permission itself.
+
+**Check scope once up front:** record covered stages, routine modeling choices,
+setup/read-only checks, exact Vina/probe budget, retry limit and
+presentation/rank budget. Continue through covered stages without asking
+the user to select a mode or approve individual residues. Stop on an
+out-of-scope action, exhausted budget, failure or consequential unresolved or
+unrepresentable choice; no hidden retry, added case, installation or publication.
 
 Check OS/architecture, exact Python/distribution/version and installed artifact
 hashes, user/foreign-site isolation, locked dependency/import/pip-check receipts,
@@ -162,7 +164,7 @@ exceptions separate. Null stays unknown. An empty array is not examined absence.
 | Altlocs, including every tie | Record complete candidates, occupancies and local context/contact/clash observations; explicitly fill every observed ID in `repair.altloc_choices`. Outside the actual pocket plus attention buffer, complete-backbone candidates with no observed clash/consequential role difference allow routine evidence-based higher-occupancy selection. For an equal-occupancy tie, use a declared deterministic convention ONLY after establishing materially equivalent remote alternatives (for example lexical order of observed labels), retaining the other conformer as low-impact uncertainty. | Escalate unresolved pocket-local ties, missing backbone, unsupported/linked chemistry or consequential state ambiguity. Label order, occupancy or distance alone never establishes equivalence. |
 | Missing atoms | Inspect per-residue/per-altloc `by_altloc`, backbone versus sidechain, original missing records and backend-required inventory. A supported standard sidechain/OXT completion is an explicit modeling assumption; backend atom requirements apply even far from the pocket. | Missing N/CA/C/O in the chosen candidate, unsupported identity/connectivity, or proposed repair needs unsupported backbone/loop work. Do not truncate, delete a residue or relabel missing atoms as repaired. |
 | Ionization/tautomer/disulfide | Examine local chemistry, contacts and source evidence; state which observations are unavailable. Explicit HIS/CYS choices remain necessary. A chosen standard preset documents ordinary charge assumptions once; it does not predict pH. | A consequential pocket state remains ambiguous, or the defensible state is not expressible by current templates. No default HIS tautomer or inferred cystine. |
-| Termini and gaps | Inspect SEQRES/missing records, TER, numbering and observed flanks. Explicitly account for charged fragment ends and unknown loop effects. Missing geometry cannot be called remote from flank distance. | Required continuity/endpoint state is unsupported; an isolated fragment cannot use a supported state; unknown loop effects make the pocket model consequentially unresolved. No loop generation, capping or silent charge change. |
+| Termini and gaps | Apply the [fragment-break decision](references/preflight-to-plan.md) for observed-only docking, with explicit fragment endpoints and limitations. Missing geometry cannot be called remote from flank distance. | Required continuity/endpoint state is unsupported, or the missing region leaves a material feature of the requested pocket unresolved. No loop generation, capping or silent charge change in this workflow. |
 | Occupancy and modeled atoms | Preserve original values/IDs/coordinates. Positive fractional occupancies still need review. Zero occupancy may use only the existing explicitly selected unobserved-model profile, with warnings. | Negative/>1/nonfinite values or unsupported treatment. Never rewrite to1, delete or describe zero-occupancy model coordinates as experimentally observed. |
 | Reference/ligand stereo and rings | Check complete graph, formal/H state, authority interpretation and original-coordinate mapping. Ring size and topology are descriptive. The rigid backend keeps its input ring conformations fixed; it does not sample puckers. | Declared stereo mismatch, unverified mapping, failed preparation/QC or uncertain authority. An ideal-ligand adapter check does not establish a crystal-instance check. |
 
@@ -181,10 +183,11 @@ able to distinguish observations from assumptions without reading an answer key.
 
 When someone asks for the normal known-pocket, rigid, dry workflow, use
 [the preflight-to-plan decision guide](references/preflight-to-plan.md) to
-resolve delegated routine choices, preserve remaining limitations and map
-decisions into the existing worksheet and config. Use the same validators and
-stop conditions defined here. A review-required report alone does not imply
-a user confirmation; ask only about a remaining material choice.
+resolve routine choices, preserve remaining limitations and map decisions
+into the existing worksheet and config. A review-required report tells the
+Agent what to investigate. For a full-case request, move on to execution once
+the no-execute plan and the handoff checks below pass. Ask a focused
+question only if investigation leaves a material choice unresolved.
 
 ## 3. Map decisions to the existing v2 config
 
@@ -228,6 +231,9 @@ Do not guess `"0" = "S"` or invent a map when ligand diagnosis is blocked.
 For redocking declare source-authority indices; inputs checks them before mapping
 to original reference coordinates and records effective indices. Do not edit the
 frozen modeled config between inputs and run to substitute remapped keys.
+Before freezing, compare the parsed TOML stereo map with the verified
+source-authority map for that ligand; neither comments nor a successful
+`plan` establish that the map was populated correctly.
 
 Frame labels or proximity alone do not prove a common frame. Bind original
 complex and exact selected reference atoms/connectivity to the mapping receipt.
@@ -559,7 +565,16 @@ It writes exactly one fresh PDB and returns the audit dict; it leaves the seven
 results and present artifacts unchanged. Preserve the receipt with the handoff.
 No config field selects user dynamic imports, private adapters or a fallback.
 
-Hand over matching source/skill/template and installed wheel identities, public
+For a full job, lead with the actual retained poses and scores, QC status
+(including checks not assessed), and links to the structure files and any
+supported visualization that was produced. State which receptor and site
+were used, what was repaired or left unresolved, and which interpretations
+those choices limit. An exploratory model and its scores do not establish
+experimental binding or affinity. If a promised output failed or is
+unsupported, identify it and deliver only the verified artifacts.
+
+Keep the audit evidence with the handoff: matching source/skill/template and
+installed wheel identities, public
 versus retained-only input status **per case**, all immutable decisions/configs,
 permission/budget receipts, commands/actual exits/warnings, failed attempts,
 source-to-selected/effective/prepared/pose maps, stage-specific statuses and

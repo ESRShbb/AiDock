@@ -1,12 +1,46 @@
 # Turn preflight findings into a reviewed plan
 
-Use this reference when the user delegates known-pocket, rigid, dry docking and provides no conflicting modeling requirements. It does not change supported chemistry or grant permission. Follow explicit user requirements first. The default outcome is a no-execute plan. Only run a bounded job if the user has explicitly authorized real execution and the plan is clear.
+Use this reference when the user delegates known-pocket, rigid, dry docking and provides no conflicting modeling requirements. It does not change supported chemistry or grant permission. Follow explicit user requirements first. The no-execute plan is a checkpoint. If the user requested a full docking job, advance to the authorized run and result delivery once the checks in the main skill pass. For explicit plan-only scope, stop at the plan.
 
 1. Separate tool verdicts from modeling work. An explicit unsupported or invalid-input finding is a stop for that route. A review-required finding is a task: investigate it and write down its resolution, not a request to ask automatically. Missing evidence is not a pass.
 2. Preserve PASS findings and bind the exact sources. Check meaningful review findings against the raw source and site-bound report. Use one decision row per meaningful exception; group only verified equivalent routine items. Each row names the source evidence, choice, rationale, remaining uncertainty and existing config field.
 3. For alternate conformers compare affected atoms, actual box (and attention buffer), observed reference, retained components, contacts and clashes. Compare coupled conformers jointly and check adjacent peptide continuity. If local alternatives differ in a way material to the requested model and evidence cannot resolve the choice, stop and ask one focused question. For truly equivalent remote choices use the declared deterministic tie convention. Inside the attention buffer, distance or label alone does not justify a choice; prefer an evidence-supported local alternative, otherwise ask.
 4. Dry receptor is an explicit modeling assumption. Distinguish cosolvents from essential or linked components and inspect observed possible water-mediated contacts. If the task is an exploratory dry baseline, record what the model intentionally omits and restrict interpretation. If the user needs those interactions represented, or an essential component is unsupported, stop rather than strip it silently.
-5. Check source evidence for supported atom-only repairs, observed occupancy and continuity, termini, ionization and disulfides. Use the existing supported state preset only after review; explicitly record exceptions and uncertainty. Never assume that every residual uncertainty warrants a user question; ask when resolving it would change the requested model in a meaningful way and the evidence is insufficient.
+5. Check source evidence for supported atom-only repairs, observed occupancy and continuity, termini, ionization and disulfides. For a diagnosed fragment break, use the decision below. Use the existing supported state preset only after review; explicitly record exceptions and uncertainty. Never assume that every residual uncertainty warrants a user question; ask when resolving it would change the requested model in a meaningful way and the evidence is insufficient.
 6. Write the existing worksheet and fill the existing no-execute TOML by hand from recorded decisions. Keep allow_execute=false. Copy frozen backend policy fields verbatim from the public template, including exact provenance strings; do not paraphrase them. Check actual plan exit, blockers, confirmations, selector and box. If any consequential decision remains unresolved, retain an incomplete worksheet; do not invent a complete TOML or a successful plan. Where execution is authorized and there are no unresolved blockers, follow the main skill to freeze inputs and use one separately scoped derivative without changing chemistry or geometry.
 
-Acceptance examples: a positive case requires evidence coverage and actual plan receipt. An explicitly unsupported connectivity finding must never produce an execution proposal. A consequential unresolved local tie must produce one focused question. A normal plan, preparation or run is not method validation.
+## Fragment breaks: choose a supported model
+
+1. Confirm the break from sequence/missing records, TER records and observed
+   flanks. Record the missing interval (or what is unknown) and the observed
+   fragments. Inspect flanks against the actual box and observed site-reference
+   atoms and check what is known about the missing segment's role. Report the
+   distances as distances to observed atoms only. Neither distance nor the box
+   boundary alone resolves a missing segment's effect.
+2. Continue without a separate approval when observed atoms define the
+   requested pocket, the observed and available structural evidence does not
+   identify a material feature that requires the missing segment, and the
+   observed fragments have supported endpoint states. Use the existing
+   `pocket_aware` path, explicitly record the supported charged fragment
+   endpoints and required atom-only completions, and leave missing residues
+   unmodeled. Put the rationale in the worksheet and `repair.reason`; record
+   in `limitations` what the gap and endpoint treatment leave uncertain.
+   Distinguish added endpoint atoms from loop reconstruction.
+3. If evidence instead indicates that the gap could remove a feature central
+   to this job (for example, a known ligand contact or required pocket wall),
+   look for a more complete experimental input when retrieval is within scope.
+   Check receptor/site identity, state and suitability before proposing it.
+   Never silently swap an explicitly requested structure. Use a replacement
+   only if the choice is within scope and start again from its actual source
+   and site bindings. If a reliable model remains unavailable, explain the
+   missing feature and ask one focused question or request a suitable structure.
+   AiDock's atom-only repair does not reconstruct loops or independently cap
+   breaks. An externally modeled receptor would be a separate reviewed input,
+   not a repair claimed by this workflow.
+
+Acceptance examples: a supported observed-fragment case under full-job scope
+should reach verified pose delivery without a new question about the break.
+An unsupported connectivity finding must not lead to execution. A consequential
+unresolved local tie or missing site-defining segment must stop with the
+concrete unresolved choice. A plan, successful preparation or completed run is
+not method validation.
