@@ -92,10 +92,15 @@ def resolve_site(data, selector, *, reference=None, preparation=None, state_expa
     if type(prep) is not dict or prep.get('mode') not in ('strict','approved_plan','pocket_aware'):
         refuse('POCKET_POLICY', 'Declare strict, approved_plan or pocket_aware preparation')
     fields = {'mode','reason','altloc_choices'} if prep['mode']=='pocket_aware' else {'mode'}
-    optional={'occupancy_profile'} if prep['mode']=='pocket_aware' else set()
+    optional={'occupancy_profile','projection'} if prep['mode']=='pocket_aware' else set()
     if not fields<=set(prep)<=fields|optional or (prep['mode']=='pocket_aware' and
         (type(prep['reason']) is not str or not prep['reason'].strip() or type(prep['altloc_choices']) is not dict)):
         refuse('POCKET_POLICY', 'Pocket mode needs one recorded assumption/reason and explicit ambiguous-altloc choices')
+    if 'projection' in prep:
+        from .projection import _bound_option
+        _bound_option(prep['projection'])
+        if not selector['confirmed'] or method == 'selected_residues' or 'occupancy_profile' in prep:
+            refuse('PROJECTION_SITE', 'Projection requires a confirmed explicit/reference-ligand grid and observed-only occupancy')
     checked_profile(prep.get('occupancy_profile'))
     if 'occupancy_profile' in prep and prep['occupancy_profile'] is None:
         refuse('REPAIR_OCCUPANCY_PROFILE','Omit an unselected profile; null is not an explicit opt-in')
@@ -149,7 +154,51 @@ def preparation_segments(diagnosis):
     return segments
 
 
-def plan_pocket_preparation(data, intent, state):
+def _projected_inputs(data, intent, state, original):
+    """Compile the outer site/observation contract into an atom-only scoring input."""
+    from .projection import project
+    site = validate_site_intent(data, intent)
+    policy = dict(intent['preparation'])
+    projection = project(data, original, policy.pop('projection'), site, state)
+    expansion = intent.get('state_expansion')
+    if expansion is not None:
+        from .receptor import validate_state_expansion
+        topology = preparation_segments(diagnose_receptor(data, site=site_context(data, intent),
+                                                           altloc_choices=policy['altloc_choices']))
+        validate_state_expansion(data, expansion, state=state, segments=topology)
+    scoring_intent = resolve_site(projection.data, intent['selector'], reference=intent['reference'], preparation=policy)
+    projected_site = validate_site_intent(projection.data, scoring_intent)
+    if replace(projected_site, receptor_sha256=site.receptor_sha256) != site:
+        refuse('PROJECTION_SITE', 'Projection must retain the exact original observed reference, frame and fixed box')
+    return projection, scoring_intent
+
+
+def projected_preparation(data, intent, state, original):
+    projection, scoring_intent = _projected_inputs(data, intent, state, original)
+    result = _plan_atom_preparation(projection.data, scoring_intent, projection.state)
+    endpoint = projection.trace['endpoint']['residue']
+    chain = endpoint.split(':')[0]
+    if sum(segment[0].split(':')[0] == chain for segment in result['segments']) != 1:
+        refuse('PROJECTION_BOUNDARY', 'The projected chain must form one supported continuous fragment')
+    result['projection'] = projection.trace
+    result['issues'].insert(0, {'code': 'terminal_stub', 'residues': [projection.trace['review']['residue'], endpoint],
+                                'location': 'distant', 'action': projection.trace['policy'],
+                                'reason': projection.trace['note']})
+    return result, projection, scoring_intent
+
+
+def plan_pocket_preparation(data, intent, state, *, original=None):
+    if 'projection' not in intent['preparation']:
+        return _plan_atom_preparation(data, intent, state)
+    try:
+        result, _, _ = projected_preparation(data, intent, state, original)
+        return result
+    except PreparationError as exc:
+        return {'repair_plan': None, 'issues': [], 'blockers': [
+            {'code': exc.code, 'message': str(exc), 'minimum_needed_input': str(exc)}]}
+
+
+def _plan_atom_preparation(data, intent, state):
     """Static actionable table + an EXISTING executable v1 repair plan, or blockers.
 
     Never infer a missing loop's position, protonation or fragment-end charges.

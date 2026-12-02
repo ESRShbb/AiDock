@@ -4,7 +4,7 @@ import math
 import re
 from pathlib import Path
 from aidd_docking.entry._io import read_file,plain_path,sha,loads
-from ._inputs import refuse,json_object,bound_record
+from ._inputs import refuse,json_object,bound_record,checked_projection
 
 
 def select_pose(data,selector):
@@ -107,6 +107,9 @@ def build_packet(bundle,selector):
     if pref['sha256']!=sha(raw['preparation_manifest.json']) or pref['size_bytes']!=len(raw['preparation_manifest.json']):refuse('PRESENT_PYMOL_INTEGRITY','Preparation binding differs')
     source_inputs=provenance.get('inputs',[])
     if not any(type(r) is dict and r.get('role')=='preparation:receptor_derived_pdb' and r.get('sha256')==sha(raw['receptor.pdb']) and r.get('size_bytes')==len(raw['receptor.pdb']) for r in source_inputs):refuse('PRESENT_PYMOL_INTEGRITY','Full receptor/source frame differs')
+    projection = checked_projection(provenance, prep, sha(raw['receptor.pdb']))
+    if projection and projection['note'] not in data.get('warnings', []):
+        refuse('PRESENT_PROJECTION', 'Retained presentation lacks the scoring-receptor omission disclosure')
     atoms,residues,pr,pa=_source(raw['receptor.pdb'],amap);fact=facts(pose,atoms,residues,amap)
     if any(a['element'] in ('H','D') for a in atoms):refuse('PRESENT_PYMOL_TOPOLOGY','Retained receptor reader declares heavy bonds only; explicit-H source needs authoritative H connectivity, not distance guesses or deletion')
     if len({r['source_model'] for r in residues.values()})>1:refuse('PRESENT_PYMOL_TOPOLOGY','One unambiguous retained receptor model required; no model substitution')
@@ -124,5 +127,5 @@ def build_packet(bundle,selector):
         atoms=atoms,residues=residues,receptor_edges=edges,ligand_mol_edges=mol_edges,fragments=fragments,display_breaks=breaks,hidden_display_edges=hidden,graph_authority=graph['authority'],
         key_serials=key_serials,bindings=bindings,receptor_path=str(root/'receptor.pdb'),ligand_path=str(root/name),
         source_segi={str(int(s[6:11])):s[72:76].strip() for s in raw['receptor.pdb'].decode().splitlines() if s.startswith(('ATOM  ','HETATM'))},
-        warnings=data.get('warnings'),qc=pose.get('qc'),rmsd_status=pose.get('rmsd_status'),score_units='kcal/mol (retained v1 contract)',
+        warnings=data.get('warnings'),receptor_projection=projection,qc=pose.get('qc'),rmsd_status=pose.get('rmsd_status'),score_units='kcal/mol (retained v1 contract)',
         zero_occupancy_serials=[a['serial'] for a in atoms if a['occupancy']==0],selector=selector)

@@ -85,7 +85,7 @@ def load_config(path):
         raise EntryError("ENTRY_CONFIG_INVALID", str(exc)) from exc
 
 
-def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=()):
+def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=(), _complex_bytes=None):
     if "complex" in p:
         from .intake import resolve_complex
         return resolve_complex(p,path,raw)
@@ -149,14 +149,19 @@ def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=()):
     for name, value in ls["stereo"].items():
         text(name, "stereo identity");text(value, "stereo state")
     pocket = p['schema']==SITE_FIRST_SCHEMA and repair.get('mode')=='pocket_aware'
-    keys(repair, {"mode"}, {"path","sha256","reason","altloc_choices","occupancy_profile"} if pocket else {"path","sha256"}, label="repair")
+    keys(repair, {"mode"}, {"path","sha256","reason","altloc_choices","occupancy_profile","projection"} if pocket else {"path","sha256"}, label="repair")
     if pocket:
         text(repair.get('reason'),'repair.reason')
         choices=repair.setdefault('altloc_choices',{})
         if type(choices) is not dict or any(type(k) is not str or type(v) is not str or len(v)!=1 for k,v in choices.items()):
             raise EntryError('ENTRY_CONFIG_INVALID','altloc_choices must map exact residue IDs to observed one-character labels')
-        if not {'mode','reason','altloc_choices'}<=set(repair)<={'mode','reason','altloc_choices','occupancy_profile'}:
+        if not {'mode','reason','altloc_choices'}<=set(repair)<={'mode','reason','altloc_choices','occupancy_profile','projection'}:
             raise EntryError('ENTRY_CONFIG_INVALID','Pocket mode uses existing atom repair; no input plan path or modeling tuning')
+        if 'projection' in repair:
+            from aidd_docking.preparation.projection import check_option
+            check_option(repair['projection'])
+            if _intake is None or 'occupancy_profile' in repair:
+                raise EntryError('ENTRY_CONFIG_INVALID','Projection requires original-complex intake and observed-only occupancy')
         if 'occupancy_profile' in repair:
             from aidd_docking.preparation.occupancy import checked_profile
             if checked_profile(repair['occupancy_profile']) is None:
@@ -279,6 +284,9 @@ def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=()):
             reference={'data':role_bytes('reference',ref).decode('ascii'),'format':ref['format'],
                 'frame_id':ref['frame_id'],'frame_source':ref['frame_source']}
         preparation={k:repair[k] for k in ('mode','reason','altloc_choices','occupancy_profile') if k in repair} if pocket else {'mode':repair['mode']}
+        if 'projection' in repair:
+            preparation['projection'] = {'option': repair['projection'], 'source_sha256': _intake['source']['sha256'],
+                                         'selector': _intake['selection']['selectors']}
         try:
             data=role_bytes('receptor',receptor)
             p['site_intent']=resolve_site(data,site,reference=reference,preparation=preparation)
@@ -292,7 +300,7 @@ def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=()):
                 expanded,record=expand_receptor_state(data,state,segments=segments)
                 receptor['state']=state=expanded
                 p['site_intent']=resolve_site(data,site,reference=reference,preparation=preparation,state_expansion=record)
-            p['site_preparation']=plan_pocket_preparation(data,p['site_intent'],state)
+            p['site_preparation']=plan_pocket_preparation(data,p['site_intent'],state,original=_complex_bytes)
         except ValueError as exc:
             raise EntryError(getattr(exc,'code','ENTRY_SITE_INVALID'),str(exc),stage='site') from exc
     for item in inputs:recheck_binding(item)

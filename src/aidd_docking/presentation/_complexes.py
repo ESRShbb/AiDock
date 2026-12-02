@@ -228,6 +228,8 @@ def _build(source):
                  'Receptor atom bytes are unchanged; display-only TER serial changes are audited.',
                  'Failed/unassessed checks and receptor uncertainty are retained in the export receipt.'):
         header+=_remark(1,text)
+    if source.get('projection'):
+        header += _remark(1, source['projection']['note'])
     for rank,p in enumerate(poses,1):
         if p['rank']!=rank or not math.isfinite(p['score']):refuse('COMPLEX_MAPPING','Ordered finite ranks/scores required')
         row={'model':rank,'rank':rank,'pose_id':p['id'],'score_kcal_mol':p['score'],'pose_status':p['qc']['status']}
@@ -379,6 +381,8 @@ def export_complexes(bundle,receptor,output,*,preparation_manifest=None):
                 'PDB CONECT records are symmetric ligand-only adjacency, not portable bond orders',
                 'Viewers may infer extra proximity bonds; this file asserts no protein-ligand CONECT edges',
                 'Exported states retain failed/unassessed QC and unobserved receptor uncertainty; export is not scientific acceptance']}
+        if source.get('projection'):
+            receipt['receptor_projection'] = source['projection']
         # JSON serialization must succeed BEFORE any publication side effect.
         json.dumps(receipt,allow_nan=False,ensure_ascii=True)
         _publish(destination,data,source['records'])

@@ -30,6 +30,9 @@ def _complex(source, pose):
     serial=max(a['serial'] for a in atoms); count=len(pose['atoms'])
     if serial<1 or serial+count>99999:refuse('PRESENT_PDB','PDB atom serial limit; no renumbering receptor')
     keep=[l for l in lines if not l.startswith(('END','MASTER','MODEL'))]
+    if source.get('projection'):
+        from ._complexes import _remark
+        keep[:0] = [line.decode('ascii').rstrip() for line in _remark(1, source['projection']['note'])]
     keep+=['TER']
     amap=[]; names=defaultdict(int)
     for a,m in zip(pose['atoms'],sorted(pose['mapping'],key=lambda x:x['authoritative_index'])):
@@ -82,6 +85,8 @@ def _write_stage(stage, source, provider):
               'Hydrogen-bond/halogen/metal classes not assessed by this provider. VdWContact is a radius-based contact, never a hydrogen bond.',
               'PDB viewing ligand occupancy1.00 is a format placeholder, not an experimental occupancy. SDF is graph authority.',
               'Retained QC/RMSD/uncertainty are copied, not rerun. Prior scientific verdicts remain unchanged.']
+    if source.get('projection'):
+        warnings.append(source['projection']['note'])
     p=source['provenance'];warnings.extend([json.dumps(p[k],ensure_ascii=True) for k in ('input_limitations','warnings','unobserved_receptor_model') if p.get(k)])
     from aidd_docking.review.interactions import InteractionProviderUnavailableError
     from aidd_docking.review.claims import StageEvidence

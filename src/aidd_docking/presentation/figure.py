@@ -76,6 +76,8 @@ def export(bundle, rank, out):
             draw.arc(box,deg,deg+15,fill='white',width=9); draw.arc(box,deg,deg+15,fill='black',width=4)
         canvas = Image.new('RGB',(w+w//2,h),'white'); canvas.paste(overview.resize((w//2,h//2)),(0,h//4)); canvas.paste(b,(w//2,0)); canvas.save(out/'composed.png')
     pose = p['pose']; caption = f"{p['case_id']} | {pose['id']} | rank {rank} | Vina {pose['score']} kcal/mol\n左：全蛋白；右：口袋。棒状残基来自本姿势已记录的相互作用，不代表能量贡献。\n未内联标注：{', '.join(omitted) or '无'}。不代表实验证实的结合模式。\n"
+    if p.get('receptor_projection'):
+        caption = caption.replace('左：全蛋白', '左：评分受体') + p['receptor_projection']['note'] + '\n'
     (out/'caption.txt').write_text(caption,encoding='utf-8')
     (out/'figure.json').write_text(json.dumps(dict(pose_id=pose['id'],rank=rank,score=pose['score'],source_result_digest=p['source_result_digest'],shown=[i['text'] for i in placed],omitted=omitted,qc=p['qc'],warnings=p['warnings']),ensure_ascii=False,indent=2))
 

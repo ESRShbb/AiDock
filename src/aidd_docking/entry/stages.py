@@ -177,7 +177,7 @@ def validate_prepared(value, request, config, run_dir, kind):
     manifest = value.pair.checked_manifest(root=value.root)
     retained = manifest["request"]
     expected = request.to_dict()
-    for field in ("case_id","job_id","ligand_state_id","source_intent","receptor_state","ligand_state","receptor_plan","site_intent"):
+    for field in ("case_id","job_id","ligand_state_id","source_intent","receptor_state","ligand_state","receptor_plan","site_intent","original_complex"):
         if retained.get(field)!=expected.get(field):
             raise EntryError("ENTRY_PREPARATION_INVALID", "Prepared request differs from configured intent: "+field, stage="preparation", blocked=False)
     if kind!="retained_replay" and (Path(value.root)!=run_dir or retained!=expected):

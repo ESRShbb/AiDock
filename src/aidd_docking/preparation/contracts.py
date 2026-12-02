@@ -74,6 +74,7 @@ class PreparationRequest:
     generation: GenerationPolicy = field(default_factory=GenerationPolicy)
     receptor_plan: dict | None = None
     site_intent: dict | None = None
+    original_complex: ArtifactRef | None = None
 
     def __post_init__(self):
         for value in (self.case_id, self.job_id, self.ligand_state_id):
@@ -103,6 +104,12 @@ class PreparationRequest:
                 raise PreparationError('SITE_INTENT_INVALID','Use a source-bound site intent')
             object.__setattr__(self,'site_intent',json.loads(json.dumps(json_value(self.site_intent))))
 
+        projected = self.site_intent is not None and 'projection' in self.site_intent.get('preparation', {})
+        if projected != isinstance(self.original_complex, ArtifactRef) or (self.original_complex is not None and not projected):
+            raise PreparationError('PROJECTION_SOURCE', 'Projection and original-complex ArtifactRef must be supplied together')
+        if projected and (self.receptor_plan is None or self.original_complex.kind != 'original_complex'):
+            raise PreparationError('PROJECTION_SOURCE', 'Projection requires its site-bound atom plan and original-complex role')
+
     def to_dict(self):
         payload = {
             "case_id": self.case_id, "job_id": self.job_id, "ligand_state_id": self.ligand_state_id,
@@ -116,6 +123,8 @@ class PreparationRequest:
             payload['receptor_plan']=self.receptor_plan
         if self.site_intent is not None:
             payload['site_intent']=self.site_intent
+        if self.original_complex is not None:
+            payload['original_complex']=self.original_complex.to_dict()
         return json_value(payload)
 
     @property

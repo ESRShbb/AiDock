@@ -387,3 +387,38 @@ def test_legacy_rank1_complex_and_help_remain_separate(tmp_path,monkeypatch,caps
     monkeypatch.setattr(subject,'checked_inputs',denied)
     with pytest.raises(SystemExit) as error:main(['--help'])
     assert error.value.code==0 and 'export-complexes' in capsys.readouterr().out
+
+
+def test_projected_export_requires_scoring_receptor_and_discloses_omission(tmp_path):
+    from aidd_docking.preparation.projection import POLICY
+
+    c = fixture(tmp_path)
+    derived, pdbqt = c['manifest']['outputs']
+    mapping = ref('receptor_projection_map', 'preparation/receptor_projection_map.json', b'literal map')
+    note = 'A:2 remains in the selected observations. The scoring receptor omits its incomplete stub and models A:1 as a charged C terminus.'
+    projection = dict(policy=POLICY, note=note, scoring_pdb_sha256=derived['sha256'],
+                      scoring_pdbqt_sha256=pdbqt['sha256'], map_sha256=mapping['sha256'])
+    c['manifest']['outputs'].append(mapping)
+    c['manifest']['request']['original_complex'] = {'kind': 'original_complex'}
+    c['manifest']['receptor_projection'] = projection
+    c['manifest']['site_preparation'] = {'projection': {'note': note}}
+    c['manifest']['warnings'].append(note)
+    c['provenance']['inputs'].append(dict(mapping, role='preparation:receptor_projection_map'))
+    c['provenance'].update(receptor_projection=projection, warnings=[note])
+    resign(c)
+    observed = c['prep']/'receptor_source.pdb'
+    observed.write_text(c['receptor'].read_text() + atom(15,'N','N',(0., 4., 0.),number=2))
+    with pytest.raises(EntryError, match='exact derived PDB'):
+        export_complexes(c['bundle'], observed, c['output'], preparation_manifest=c['prep']/'preparation_manifest.json')
+    c['provenance']['warnings'] = []
+    resign(c)
+    with pytest.raises(EntryError, match='omission disclosure'):
+        run(c)
+    c['provenance']['warnings'] = [note]
+    resign(c)
+    report = run(c)
+    assert report['receptor_projection'] == projection
+    assert 'A:2 remains in the selected observations' in c['output'].read_text()
+    assert not any(line.startswith('ATOM') and line[6:11].strip() == '15'
+                   for line in c['output'].read_text().splitlines())
+    assert len(list(c['bundle'].iterdir())) == 7

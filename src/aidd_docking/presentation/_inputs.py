@@ -47,6 +47,28 @@ def number(value, label):
     return result
 
 
+def checked_projection(provenance, manifest, receptor_sha):
+    projection = manifest.get('receptor_projection')
+    requested = manifest.get('request', {}).get('original_complex') is not None
+    if projection is None and not requested and 'receptor_projection' not in provenance:
+        return None
+    from aidd_docking.preparation.projection import POLICY
+    outputs = {row['kind']: row['sha256'] for row in manifest.get('outputs', [])}
+    roles = {row['role']: row.get('sha256') for row in provenance.get('inputs', [])}
+    decision = manifest.get('site_preparation', {}).get('projection', {})
+    linked = {'receptor_pdbqt': 'scoring_pdbqt_sha256', 'receptor_projection_map': 'map_sha256'}
+    if (not requested or type(projection) is not dict or
+        set(projection) != {'policy', 'scoring_pdb_sha256', 'scoring_pdbqt_sha256', 'map_sha256', 'note'} or
+        projection != provenance.get('receptor_projection') or projection['policy'] != POLICY or
+        projection['scoring_pdb_sha256'] != receptor_sha or type(projection['note']) is not str or
+        projection['note'] != decision.get('note') or
+        projection['note'] not in manifest.get('warnings', []) or projection['note'] not in provenance.get('warnings', []) or
+        any(not isinstance(projection[field], str) or projection[field] != outputs.get(kind) or
+            projection[field] != roles.get('preparation:'+kind) for kind, field in linked.items())):
+        refuse('PRESENT_PROJECTION', 'Scoring receptor and omission disclosure must match retained preparation and result bindings')
+    return projection
+
+
 def checked_inputs(bundle, receptor, preparation_manifest=None):
     """Bind the derived PDB via retained preparation and coordinate checks.
 
@@ -114,6 +136,7 @@ def checked_inputs(bundle, receptor, preparation_manifest=None):
     if any(mout.get(kind,{}).get('sha256')!=ref.get('sha256') or not ref.get('sha256')
            for kind,ref in (('receptor_derived_pdb',derived),('receptor_pdbqt',receptor_qt))):
         refuse('PRESENT_FRAME','Preparation/results receptor bindings disagree')
+    projection = checked_projection(p, m, derived['sha256'])
     delta=m.get('coordinate_checks',{}).get('receptor_pdbqt_max_axis_error')
     if type(delta) not in (int,float) or not math.isfinite(delta) or not 0<=delta<=0.001:
         refuse('PRESENT_FRAME','Missing/invalid retained derived-PDB to docked-PDBQT coordinate check')
@@ -142,7 +165,7 @@ def checked_inputs(bundle, receptor, preparation_manifest=None):
     if len(selected)>600:
         refuse('PRESENT_LIMIT','Display/interaction pocket exceeds600 residues')
     return dict(root=root,raw=raw,records=records,provenance=p,qc=q,manifest=m,poses=poses,
-                atoms=atoms,residues=residues,pocket=pocket,pocket_residues=sorted(selected))
+                atoms=atoms,residues=residues,pocket=pocket,pocket_residues=sorted(selected),projection=projection)
 
 
 def read_poses(raw,p,q,n):

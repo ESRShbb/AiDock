@@ -324,6 +324,10 @@ def deliver_results(pair, *, preparation_root, run_root, execution, expected_job
     receptor_warnings=unobserved["warnings"] if unobserved is not None else []
     if unobserved is not None:
         provenance["unobserved_receptor_model"]=unobserved
+    if "receptor_projection" in manifest:
+        provenance["receptor_projection"] = manifest["receptor_projection"]
+        receptor_warnings = receptor_warnings + [manifest["receptor_projection"]["note"]]
+    if unobserved is not None or receptor_warnings:
         provenance["warnings"]=receptor_warnings
     reports,molecules,failures=[],[],[]
     try:
