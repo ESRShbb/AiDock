@@ -26,6 +26,7 @@ from .ligand import inspect_ligand, compare_identity, coordinate_error
 from .receptor import inspect_receptor
 from .meeko_adapter import ligand_mapping, receptor_mapping, receptor_name_swaps
 from .repair import validate_repair_plan, execute_repair, validate_repair
+from .projection import Projection, projection_report
 
 
 @dataclass(frozen=True)
@@ -75,14 +76,14 @@ def _inspect(request, root):
     destination=safe_path(root, request.output_dir)
     if destination.exists():
         raise PreparationError('OUTPUT_EXISTS', 'Destination already exists; use a fresh relative directory')
-    refs=[request.receptor]+([request.ligand] if request.ligand else [])
+    refs=[ref for ref in (request.receptor, request.ligand, request.original_complex) if ref is not None]
     sources = [safe_path(root,r.relative_path) for r in refs]
     for path in sources:
         if path==destination or path.is_relative_to(destination) or destination.is_relative_to(path):
             raise PreparationError('OUTPUT_ALIAS', 'Output must not alias an input')
     receptor_data=checked_bytes(request.receptor,root)
-    if request.site_intent is not None:
-        _checked_site_preparation(request,receptor_data)
+    original = checked_bytes(request.original_complex, root) if request.original_complex else None
+    treatment = _receptor_inputs(request, receptor_data, original)
     ligand_data=checked_bytes(request.ligand,root) if request.ligand else request.smiles.encode('utf-8')
     if request.receptor_state.get('source_sha256')!=request.receptor.sha256:
         raise PreparationError('RECEPTOR_STATE_DIGEST', 'Receptor state declaration must bind the exact source digest')
@@ -91,7 +92,7 @@ def _inspect(request, root):
         or state.get('state_id')!=request.ligand_state_id or state.get('confirmed') is not True or type(state.get('stereo')) is not dict
         or ('stereo_method' in state and state['stereo_method'] not in ('rdkit_accurate_cip_v1','rdkit_legacy_cip_v1'))):
         raise PreparationError('LIGAND_STATE', 'Bind source digest, state ID, confirmed=true and complete stereo declaration')
-    receptor=(validate_repair_plan(receptor_data,request.receptor_plan,state=request.receptor_state)
+    receptor=(validate_repair_plan(treatment.data,request.receptor_plan,state=treatment.state)
               if request.receptor_plan is not None else inspect_receptor(receptor_data,request.receptor_state))
     ligand=inspect_ligand(ligand_data,request.source_intent,declared_stereo=state['stereo'],declared_stereo_method=state.get('stereo_method'))
     return receptor,ligand
@@ -151,12 +152,14 @@ def publish_no_replace(source: Path, destination: Path):
 def _request_from_snapshot(payload):
     """Validate the local request shape without parsing/preparing molecules."""
     fields=set(PreparationRequest.__dataclass_fields__)
-    if (type(payload) is not dict or not fields-{'receptor_plan','site_intent'} <= set(payload)
+    if (type(payload) is not dict or not fields-{'receptor_plan','site_intent','original_complex'} <= set(payload)
         or not set(payload) <= fields):
         raise PreparationError('MANIFEST_INVALID', 'Manifest request fields are incomplete or unexpected')
     values = dict(payload)
     values['receptor'] = ArtifactRef.from_dict(values['receptor'])
     values['ligand'] = ArtifactRef.from_dict(values['ligand']) if values['ligand'] is not None else None
+    if 'original_complex' in values:
+        values['original_complex'] = ArtifactRef.from_dict(values['original_complex'])
     values['generation'] = GenerationPolicy(**values['generation'])
     return PreparationRequest(**values)
 
@@ -164,8 +167,6 @@ def _request_from_snapshot(payload):
 def _source_agreement(request, receptor_data, ligand_data):
     """Raw output copies bind input refs/state declarations, not current input paths."""
     receptor_hash, ligand_hash = sha256_bytes(receptor_data), sha256_bytes(ligand_data)
-    if request.site_intent is not None:
-        _checked_site_preparation(request,receptor_data)
     if (receptor_hash != request.receptor.sha256 or len(receptor_data) != request.receptor.size_bytes or
         request.receptor_state.get('source_sha256') != receptor_hash):
         raise PreparationError('PAIR_SOURCE_MISMATCH', 'Raw receptor, input reference and state digest disagree')
@@ -183,12 +184,12 @@ def _source_agreement(request, receptor_data, ligand_data):
     return {'receptor': receptor_hash, 'ligand': ligand_hash}
 
 
-def _diagnose_retained_sources(request, receptor_data, ligand_data):
+def _diagnose_retained_sources(request, receptor_data, ligand_data, treatment):
     """Read-only state diagnosis; completed bundles need no fresh destination."""
     try:
         record = None
         if request.receptor_plan is not None:
-            validate_repair_plan(receptor_data,request.receptor_plan,state=request.receptor_state)
+            validate_repair_plan(treatment.data,request.receptor_plan,state=treatment.state)
         else:
             record = inspect_receptor(receptor_data, request.receptor_state)
         inspect_ligand(ligand_data, request.source_intent,
@@ -232,13 +233,33 @@ def _check_adapter_unobserved(record, mapping, adapter_record):
         raise PreparationError('PAIR_UNOBSERVED_MODEL','Adapter unobserved-model claim differs from checked source/map evidence',blocked=False)
 
 
-def _checked_site_preparation(request, data):
-    from .pocket import validate_site_intent, plan_pocket_preparation
-    validate_site_intent(data,request.site_intent)
-    result=plan_pocket_preparation(data,request.site_intent,request.receptor_state)
-    mode=request.site_intent['preparation']['mode']
-    expansion=request.site_intent.get('state_expansion')
-    if expansion is not None:
+@dataclass(frozen=True)
+class _ReceptorInputs:
+    data: bytes
+    state: dict
+    intent: dict | None
+    decisions: dict | None = None
+    projection: Projection | None = None
+
+
+def _receptor_inputs(request, data, original=None):
+    from .pocket import plan_pocket_preparation, projected_preparation
+    intent = request.site_intent
+    state = request.receptor_state
+    if intent is None:
+        return _ReceptorInputs(data, state, None)
+    projection = None
+    mode = intent['preparation']['mode']
+    expansion = intent.get('state_expansion')
+    if request.original_complex is not None:
+        ref = request.original_complex
+        if original is None or len(original) != ref.size_bytes or sha256_bytes(original) != ref.sha256:
+            raise PreparationError('PROJECTION_SOURCE', 'Original complex copy disagrees with its request reference')
+        result, projection, intent = projected_preparation(data, intent, state, original)
+        data, state = projection.data, projection.state
+    else:
+        result = plan_pocket_preparation(data, intent, state)
+    if expansion is not None and projection is None:
         from .receptor import validate_state_expansion
         from .repair import diagnose_receptor
         segments=(request.receptor_plan.get('segments') if request.receptor_plan is not None
@@ -256,9 +277,24 @@ def _checked_site_preparation(request, data):
         from .pocket import site_context
         if request.receptor_plan.get('schema_id')!='aidd-receptor-repair-plan-v1':
             raise PreparationError('SITE_PREPARATION_UNSUPPORTED','Site-first preparation supports existing atom-only v1 plans, not loop generation')
-        if request.receptor_plan.get('site')!=site_context(data,request.site_intent).to_dict():
+        if request.receptor_plan.get('site')!=site_context(data,intent).to_dict():
             raise PreparationError('SITE_PREPARATION_CHANGED','Repair plan must use the same source-bound site context')
-    return result
+    return _ReceptorInputs(data, state, intent, result, projection)
+
+
+def _projection_summary(report, map_sha256):
+    return {key: report[key] for key in ('policy', 'scoring_pdb_sha256', 'scoring_pdbqt_sha256', 'note')} | {
+        'map_sha256': map_sha256}
+
+
+def _site_frame(treatment, request, record, pdbqt, mapping):
+    from .pocket import check_site_frame
+    frame = check_site_frame(treatment.data, treatment.intent, record, plan=request.receptor_plan,
+                             pdbqt=pdbqt, mapping=mapping)
+    if treatment.projection:
+        frame['selected_observation_sha256'] = request.receptor.sha256
+        frame['selected_site_intent_digest'] = request.site_intent['self_digest']
+    return frame
 
 
 def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
@@ -298,6 +334,10 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
                 filenames.update(receptor_model_candidate='receptor_model_candidate.pdb',
                     receptor_model_worker='receptor_model_worker.json',receptor_model_stdout='receptor_model_stdout.bin',
                     receptor_model_stderr='receptor_model_stderr.bin',receptor_model_qc='receptor_model_qc.json')
+        if request.original_complex is not None:
+            filenames.update(original_complex_pdb='complex_original.pdb', receptor_projection_map='receptor_projection_map.json')
+        elif {'original_complex_pdb', 'receptor_projection_map'} & by_kind.keys() or 'receptor_projection' in manifest:
+            raise PreparationError('PROJECTION_SOURCE', 'Projection artifacts require an explicitly bound request')
         if not set(filenames).issubset(by_kind) or forbidden_kind in by_kind:
             raise PreparationError('PAIR_INCOMPLETE', 'Required source copies/output artifacts are missing or conflicting')
         for ref in pair.artifacts:
@@ -322,7 +362,8 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
         sources = _source_agreement(request, data['receptor_source_pdb'], data[raw_kind])
         if manifest.get('source_digests') != sources:
             raise PreparationError('PAIR_SOURCE_MISMATCH', 'Manifest source_digests differ from raw/request/state bytes')
-        retained_record = _diagnose_retained_sources(request, data['receptor_source_pdb'], data[raw_kind])
+        treatment = _receptor_inputs(request, data['receptor_source_pdb'], data.get('original_complex_pdb'))
+        retained_record = _diagnose_retained_sources(request, data['receptor_source_pdb'], data[raw_kind], treatment)
         if 'ligand_ring_conformation' in manifest:
             from .rings import check_retained_ring_metadata
             # Optional on historical manifests. A claimed policy must match
@@ -362,7 +403,7 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
             if (type(report.get('tool_settings')) is not dict or
                 manifest.get('adapters',{}).get('receptor_repair')!=report['tool_settings']):
                 raise PreparationError('PAIR_REPAIR_INVALID','Manifest and repair execution metadata disagree')
-            record,expected_report=validate_repair(data['receptor_source_pdb'],data['receptor_derived_pdb'],request.receptor_plan,
+            record,expected_report=validate_repair(treatment.data,data['receptor_derived_pdb'],request.receptor_plan,
                                              tool_settings=report.get('tool_settings'))
             if report!=expected_report or manifest.get('receptor_treatment')!=report['disposition']:
                 raise PreparationError('PAIR_REPAIR_INVALID','Derived structure, state and repair report disagree')
@@ -375,12 +416,15 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
         if manifest.get('unobserved_model')!=_unobserved_evidence(request,record,checked_map):
             raise PreparationError('PAIR_UNOBSERVED_MODEL','Retained profile/occupancy/model geometry/mapping uncertainty metadata changed')
         _check_adapter_unobserved(record,checked_map,manifest.get('adapters',{}).get('receptor',{}))
+        if treatment.projection:
+            checked_projection = projection_report(treatment.projection, data['receptor_source_pdb'],
+                data['receptor_derived_pdb'], data['receptor_pdbqt'].decode('utf-8'), report, manifest['adapters']['receptor'])
+            if (json.loads(data['receptor_projection_map']) != checked_projection or
+                manifest.get('receptor_projection') != _projection_summary(checked_projection, by_kind['receptor_projection_map'].sha256)):
+                raise PreparationError('PROJECTION_MAP_CHANGED', 'Retained projection map differs from source-based readback')
         if request.site_intent is not None:
-            from .pocket import check_site_frame
-            expected_frame=check_site_frame(data['receptor_source_pdb'],request.site_intent,record,
-                plan=request.receptor_plan,pdbqt=data['receptor_pdbqt'].decode('utf-8'),mapping=checked_map)
-            if (manifest.get('site_preparation')!=_checked_site_preparation(request,data['receptor_source_pdb']) or
-                manifest.get('site_frame')!=expected_frame):
+            expected_frame = _site_frame(treatment, request, record, data['receptor_pdbqt'].decode('utf-8'), checked_map)
+            if (manifest.get('site_preparation')!=treatment.decisions or manifest.get('site_frame')!=expected_frame):
                 raise PreparationError('SITE_PREPARATION_CHANGED','Site decisions/frame report disagree with original source and output')
         retained_map=json.loads(data['atom_mapping'])
         if retained_map.get('receptor_heavy_atoms')!=checked_map:
@@ -590,6 +634,10 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
         attempt=Path(tempfile.mkdtemp(prefix=f'.{destination.name}.attempt-',dir=destination.parent))
         attempt_relative=attempt.relative_to(Path(root).absolute()).as_posix()
         receptor_raw=checked_bytes(request.receptor,root)
+        original = checked_bytes(request.original_complex, root) if request.original_complex else None
+        treatment = _receptor_inputs(request, receptor_raw, original)
+        if original is not None:
+            _write_new(attempt/'complex_original.pdb', original)
         ligand_raw=checked_bytes(request.ligand,root) if request.ligand else request.smiles.encode()
         source_digests={'receptor':sha256_bytes(receptor_raw),'ligand':sha256_bytes(ligand_raw)}
         _write_new(attempt/'receptor_source.pdb', receptor_raw)
@@ -603,7 +651,7 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
             repair_options={}
             if request.receptor_plan.get('schema_id')=='aidd-receptor-model-plan-v2':
                 repair_options['work_dir']=attempt
-            derived,receptor_record,repair_report=execute_repair(receptor_raw,request.receptor_plan,
+            derived,receptor_record,repair_report=execute_repair(treatment.data,request.receptor_plan,
                 authorization=authorization,adapter=adapters.receptor_repair,**repair_options)
             adapter_records['receptor_repair']=json_value(repair_report['tool_settings'])
             _write_new(attempt/'receptor_derived.pdb',derived)
@@ -635,16 +683,14 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
         receptor_text,effective,receptor_prov=adapters.receptor.prepare(receptor_input,receptor_record,
                                                                      work_dir=attempt,authorization=authorization)
         adapter_records['receptor']=json_value(receptor_prov)
-        if effective != request.receptor_state['templates']:
+        if effective != treatment.state['templates']:
             raise PreparationError('RECEPTOR_TEMPLATE_CHANGED', 'Effective templates differ from the digest-bound declaration', blocked=False)
         receptor_map,receptor_error=receptor_mapping(receptor_record,receptor_text,effective)
         _check_adapter_unobserved(receptor_record,receptor_map,adapter_records['receptor'])
         unobserved=_unobserved_evidence(request,receptor_record,receptor_map)
         site_frame=None
         if request.site_intent is not None:
-            from .pocket import check_site_frame
-            site_frame=check_site_frame(receptor_raw,request.site_intent,receptor_record,
-                plan=request.receptor_plan,pdbqt=receptor_text,mapping=receptor_map)
+            site_frame = _site_frame(treatment, request, receptor_record, receptor_text, receptor_map)
         swaps=receptor_name_swaps(receptor_map)
         if swaps:
             if adapter_records['receptor'].get('equivalent_name_swaps',swaps)!=swaps:
@@ -654,8 +700,11 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
         receptor_status='completed'
         stage='postcheck'
         # Independent re-reads detect adapter changes, not just the returned values.
-        for ref in [request.receptor]+([request.ligand] if request.ligand else []):
-            checked_bytes(ref,root)
+        for ref in (request.receptor, request.ligand, request.original_complex):
+            if ref is not None:
+                checked_bytes(ref,root)
+        if original is not None and (attempt/'complex_original.pdb').read_bytes() != original:
+            raise PreparationError('TRANSACTION_CHANGED', 'Original complex copy changed during preparation', blocked=False)
         if (request.request_digest!=original_digest or (attempt/'receptor_source.pdb').read_bytes()!=receptor_raw
             or (attempt/raw_name).read_bytes()!=ligand_raw or (attempt/'ligand_authoritative.sdf').read_bytes()!=sdf
             or (attempt/'ligand.pdbqt').read_text()!=pdbqt or (attempt/'receptor.pdbqt').read_text()!=receptor_text):
@@ -673,13 +722,23 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
             raise PreparationError('MAPPING_CHANGED','Serialized atom mapping differs from checked mapping',blocked=False)
         names={'ligand_authoritative.sdf':'ligand_authoritative','ligand.pdbqt':'ligand_pdbqt','receptor.pdbqt':'receptor_pdbqt',
                'atom_mapping.json':'atom_mapping'}
+        projection_summary = None
         if repair_report is not None:
             # Revalidate after other adapters have run: no intermediate mutation.
-            checked_record,checked_report=validate_repair(receptor_raw,(attempt/'receptor_derived.pdb').read_bytes(),request.receptor_plan,
+            checked_derived = (attempt/'receptor_derived.pdb').read_bytes()
+            checked_record,checked_report=validate_repair(treatment.data,checked_derived,request.receptor_plan,
                                                         tool_settings=repair_report['tool_settings'])
             if checked_report!=repair_report or json.loads((attempt/'receptor_repair_report.json').read_bytes())!=repair_report:
                 raise PreparationError('REPAIR_CHANGED','Repair artifacts changed during preparation',blocked=False)
             names.update({'receptor_derived.pdb':'receptor_derived_pdb','receptor_repair_report.json':'receptor_repair_report'})
+            if treatment.projection:
+                report = projection_report(treatment.projection, receptor_raw, checked_derived, receptor_text,
+                                           checked_report, adapter_records['receptor'])
+                projection_path = attempt/'receptor_projection_map.json'
+                _write_json(projection_path, report)
+                projection_summary = _projection_summary(report, sha256_bytes(projection_path.read_bytes()))
+                names.update({'complex_original.pdb': 'original_complex_pdb',
+                              'receptor_projection_map.json': 'receptor_projection_map'})
             if request.receptor_plan.get('schema_id')=='aidd-receptor-model-plan-v2':
                 names.update({'receptor_model_candidate.pdb':'receptor_model_candidate',
                     'receptor_model_worker.json':'receptor_model_worker','receptor_model_stdout.bin':'receptor_model_stdout',
@@ -727,12 +786,15 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
         if swaps:
             manifest['equivalent_name_swaps']=swaps
         if request.site_intent is not None:
-            manifest['site_preparation']=_checked_site_preparation(request,receptor_raw)
+            manifest['site_preparation']=treatment.decisions
             manifest['site_frame']=site_frame
         if repair_report is not None:
             manifest['receptor_treatment']=repair_report['disposition']
             manifest['warnings']+=['Reviewed receptor issues/terminal treatment retained in receptor_repair_report.json.']
             manifest['warnings']+=repair_report.get('warnings',[]) if request.receptor_plan.get('schema_id')=='aidd-receptor-model-plan-v2' else []
+        if projection_summary is not None:
+            manifest['receptor_projection'] = projection_summary
+            manifest['warnings'].append(projection_summary['note'])
         manifest['self_digest']=digest(manifest)
         _write_json(attempt/'preparation_manifest.json',manifest)
         if json.loads((attempt/'preparation_manifest.json').read_text()) != manifest:

@@ -146,12 +146,20 @@ class ProLIFProvider:
             ligand=mols[0]
             if ligand.GetNumAtoms()>512:raise ValueError('Ligand atom limit512')
             manifest=loads(read_file(Path(root_dir)/refs['run_manifest'].relative_path))
+            projection = manifest.get('receptor_projection')
+            declared_projection = bundle.protocol_provenance.get('receptor_projection')
+            if projection is not None or declared_projection is not None:
+                if (type(projection) is not dict or projection != declared_projection or
+                    projection.get('scoring_pdb_sha256') != sha(raw)):
+                    raise TopologyUnavailable('Interaction source differs from the prepared scoring receptor')
             unassessed=dict(UNASSESSED);topology={};types=list(SUPPORTED)
             try:
                 templates,topology=template_resource(manifest)
                 receptor,source=receptor_topology(Chem,atoms,residues,manifest,templates)
                 protein=plf.Molecule(receptor)
             except TopologyUnavailable as exc:
+                if projection is not None:
+                    raise
                 protein,source=element_residues(Chem,plf,residues)
                 types=['VdWContact'];unassessed.update({k:str(exc) for k in SUPPORTED if k!='VdWContact'})
                 topology={'status':'unavailable','reason':str(exc),'element_only_vdw':True}
@@ -201,7 +209,9 @@ class ProLIFProvider:
             return StageEvidence('interaction','PASS',self.provider_id,('Interaction facts only; no pose/biological acceptance claim',),
                 {'outcome':'assessed_empty' if not events else 'assessed','events':events,'assessed_types':types,
                  'not_assessed_types':unassessed,'settings':{'parameters':settings,'SMARTS_and_radii':'inspected ProLIF2.2.0 defaults; templates retain declared state','count':True,'vdw_ligand_hydrogen_events':'excluded; retained heavy atoms only','residues':'all supplied receptor residues; <=600 residues/64 heavy atoms each; one-residue chunks; no vicinity filter'},
-                 'prolif_version':version,'topology':topology,'receptor_hydrogen_atoms':sum(a['element'] in ('H','D') for a in atoms),
+                 'prolif_version':version,'topology':topology,
+                 **({'receptor_projection': projection} if projection is not None else {}),
+                 'receptor_hydrogen_atoms':sum(a['element'] in ('H','D') for a in atoms),
                  'hydrogen_geometry_generated':False,'claim':'Pose occurrence is not probability or biological importance; VdWContact is a radius-based contact, not an H-bond'})
         except Exception as exc:
             # A parse/calculation failure is explicit FAIL, never valid-empty or

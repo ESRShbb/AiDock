@@ -56,7 +56,7 @@ def resolve_complex(payload, path, raw, *, mapped=None):
     metadata={'selection':record,'authority':originals[1],'source':originals[0],'redocking_ligand':redock,
               'mapping':mapping,'chemical_assessment':'not_assessed' if mapping is None else 'authority_graph_and_coordinate_stereo_checked',
               'declaration':deepcopy(payload),'logical_paths':'generated roles are relative to the future owned run, not existing files'}
-    return _resolve(p,path,raw,_generated=virtual,_intake=metadata,_originals=originals)
+    return _resolve(p,path,raw,_generated=virtual,_intake=metadata,_originals=originals,_complex_bytes=source_bytes)
 
 
 def materialize_complex(cfg):

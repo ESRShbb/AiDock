@@ -48,3 +48,43 @@ An unsupported connectivity finding must not lead to execution. A consequential
 unresolved local tie or missing site-defining segment must stop with the
 concrete unresolved choice. A plan, successful preparation or completed run is
 not method validation.
+
+### One distal C-terminal N-only stub
+
+Use `omit_distal_incomplete_terminal_stub_v1` only in site-first original-complex intake with
+`repair.mode = "pocket_aware"`, a selected observed ligand, and a confirmed fixed box. Review
+the deposited construct sequence, terminal function, assembly interfaces, and any chemical
+components first. Record the evidence supporting each determination. Choose this option only after
+resolving material unknowns on all three axes. Use the following declaration fields.
+
+```toml
+[repair.projection]
+policy = "omit_distal_incomplete_terminal_stub_v1"
+residue = "A:168"
+reviewed_by = "agent-or-reviewer"
+role_evidence = "Record the source supporting absence of a terminal functional role"
+assembly_evidence = "Record the assembly and interface evidence reviewed"
+component_evidence = "Record the source and treatment of observed components"
+```
+
+The policy supports a single N-only residue at the end of the observed chain and a
+complete peptide-linked neighbor. A recorded entirely missing terminal tail can follow the
+stub. On the selected chain and model, the observed residues and any REMARK 465 terminal
+extensions must map contiguously to SEQRES. Contradictions or internal gaps block this route.
+The scoring model leaves the recorded missing residues unmodeled.
+
+For each additional non-water component, supply the exact `complex.exclude_residues` intake
+exclusion and a matching entry under `repair.projection.component_exclusions`. Each
+entry requires an `instance` with chain, number, insertion and name, a
+`decision = "exclude_nonessential_noncovalent"`, and `evidence` supporting that determination.
+A metal, special connectivity, an essential or unresolved component, or an ambiguous mask
+or neighbor requires a separate route. The 8 Å clearance outside the actual box applies to the omitted N and the new endpoint, including added
+and serialized atoms. It is an engineering threshold. An ineligible declaration blocks with its
+reason. Omit the table to use the existing strict or atom-completion behavior.
+
+Plan records the decision and charged endpoint without running preparation. Preparation retains the
+original complex and the selected observations. `receptor_derived.pdb` and `receptor.pdbqt` are the
+scoring representations. `receptor_projection_map.json` binds the omission, original coordinates,
+retained correspondence, recorded unobserved tail, per-instance exclusions, artificial endpoint,
+companion additions, and charge check. Results,
+presentation, and multi-model export use the checked scoring receptor and carry the omission note.

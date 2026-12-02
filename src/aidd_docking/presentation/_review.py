@@ -30,6 +30,8 @@ def adapt_pose(root, pose, source, *, _write=None):
                                    'upstream_authoritative_claim':next(r['sha256'] for r in p['inputs'] if r['role']=='preparation:ligand_authoritative'),
                                    'display_pocket_residues':source['pocket_residues'],'analysis_residues':list(source['residues']),'presentation_only':True,'hydrogen_generation':False,'rmsd_recomputed':False},
               environment_provenance={'presentation_adapter':'1.0.0'},source_result_digest=source['records']['provenance.json']['sha256'],bundle_digest='0'*64)
+    if source.get('projection'):
+        data['protocol_provenance']['receptor_projection'] = source['projection']
     attested=attest_bundle(data)
     checked=verify_bundle(attested,root)
     write(base+'/bundle.json',encode(attested))

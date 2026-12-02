@@ -121,11 +121,14 @@ def _request(config, root):
     ligand = artifact(root/ligand_path, ligand_path, "source") if cfg["ligand"]["source_intent"]!="smiles" else None
     ligand_state=dict(cfg['ligand']['state'])
     if normalized is not None:ligand_state['source_sha256']=normalized['normalized_sha256']
+    original = None
+    if 'projection' in cfg['repair']:
+        original = artifact(root/'inputs/complex_original.pdb', 'inputs/complex_original.pdb', 'original_complex')
     return PreparationRequest(**cfg["job"], receptor=receptor, ligand=ligand,
         source_intent=cfg["ligand"]["source_intent"], smiles=cfg["ligand"].get("smiles"), output_dir="preparation",
         receptor_state=cfg["receptor"]["state"], ligand_state=ligand_state,
         receptor_plan=cfg['site_preparation']['repair_plan'] if cfg['repair']['mode']=='pocket_aware' else cfg["repair"].get("plan"),
-        site_intent=cfg.get('site_intent'))
+        site_intent=cfg.get('site_intent'), original_complex=original)
 
 
 def run(config, run_dir, mode="plan", *, _adapters=None):
