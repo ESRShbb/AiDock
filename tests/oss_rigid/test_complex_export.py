@@ -422,3 +422,11 @@ def test_projected_export_requires_scoring_receptor_and_discloses_omission(tmp_p
     assert not any(line.startswith('ATOM') and line[6:11].strip() == '15'
                    for line in c['output'].read_text().splitlines())
     assert len(list(c['bundle'].iterdir())) == 7
+
+
+def test_projection_disclosure_has_its_own_result_note():
+    from aidd_docking.results.bundle import _readme
+    note = 'Literal scoring projection notice.'
+    text = _readme('case', 'job', 'completed', 1, [], projection_note=note)
+    assert '**评分受体的末端处理**\n\n' + note in text
+    assert '**未观测受体模型' not in text

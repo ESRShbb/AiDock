@@ -55,7 +55,7 @@ Use `omit_distal_incomplete_terminal_stub_v1` only in site-first original-comple
 `repair.mode = "pocket_aware"`, a selected observed ligand, and a confirmed fixed box. Review
 the deposited construct sequence, terminal function, assembly interfaces, and any chemical
 components first. Record the evidence supporting each determination. Choose this option only after
-resolving material unknowns on all three axes. For example, the declaration has this shape:
+resolving material unknowns on all three axes. Use the following declaration fields.
 
 ```toml
 [repair.projection]
