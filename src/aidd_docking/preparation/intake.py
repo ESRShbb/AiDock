@@ -47,6 +47,18 @@ def _atom(line):
     except (ValueError,IndexError) as exc:refuse('INTAKE_PDB',str(exc))
 
 
+def _conect_serials(line):
+    try:
+        ids = [int(line[i:i+5]) for i in range(6, len(line.rstrip()), 5) if line[i:i+5].strip()]
+    except ValueError:
+        refuse('INTAKE_CONNECTIVITY', 'Malformed CONECT')
+    if not ids:
+        refuse('INTAKE_CONNECTIVITY', 'Empty CONECT')
+    if len(ids) == 1:
+        refuse('INTAKE_CONNECTIVITY', 'CONECT requires a target serial after its source serial')
+    return ids
+
+
 def select_complex(data, selector):
     """Select one explicit model/chains/reference, retaining source protein bytes."""
     fields={'model','chains','reference','reference_altloc','dry_receptor','exclude_residues'}
@@ -111,10 +123,7 @@ def select_complex(data, selector):
     protein_ids={a['serial'] for a in protein};ref_ids={a['serial'] for a in ref};edges=set();retained_records=[]
     for line in global_links:
         if line.startswith('CONECT'):
-            try:ids=[int(line[i:i+5]) for i in range(6,len(line.rstrip()),5) if line[i:i+5].strip()]
-            except ValueError:refuse('INTAKE_CONNECTIVITY','Malformed CONECT')
-            if not ids:refuse('INTAKE_CONNECTIVITY','Empty CONECT')
-            if len(ids)==1:refuse('INTAKE_CONNECTIVITY','CONECT requires a target serial after its source serial')
+            ids = _conect_serials(line)
             for other in ids[1:]:
                 pair={ids[0],other}
                 if pair&protein_ids:

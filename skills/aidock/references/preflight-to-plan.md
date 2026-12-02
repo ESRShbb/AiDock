@@ -67,15 +67,24 @@ assembly_evidence = "Record the assembly and interface evidence reviewed"
 component_evidence = "Record the source and treatment of observed components"
 ```
 
-The first increment supports a single N-only terminal residue with a matching construct end and
-a complete peptide-linked neighbor. An unobserved C-terminal suffix, ambiguous mask or neighbor,
-special connectivity, or additional non-water component requires a separate route. The 8 Å
-clearance outside the actual box applies to the omitted N and the new endpoint, including added
+The policy supports a single N-only residue at the end of the observed chain and a
+complete peptide-linked neighbor. A recorded entirely missing terminal tail can follow the
+stub. On the selected chain and model, the observed residues and any REMARK 465 terminal
+extensions must map contiguously to SEQRES. Contradictions or internal gaps block this route.
+The scoring model leaves the recorded missing residues unmodeled.
+
+For each additional non-water component, supply the exact `complex.exclude_residues` intake
+exclusion and a matching entry under `repair.projection.component_exclusions`. Each
+entry requires an `instance` with chain, number, insertion and name, a
+`decision = "exclude_nonessential_noncovalent"`, and `evidence` supporting that determination.
+A metal, special connectivity, an essential or unresolved component, or an ambiguous mask
+or neighbor requires a separate route. The 8 Å clearance outside the actual box applies to the omitted N and the new endpoint, including added
 and serialized atoms. It is an engineering threshold. An ineligible declaration blocks with its
 reason. Omit the table to use the existing strict or atom-completion behavior.
 
 Plan records the decision and charged endpoint without running preparation. Preparation retains the
 original complex and the selected observations. `receptor_derived.pdb` and `receptor.pdbqt` are the
 scoring representations. `receptor_projection_map.json` binds the omission, original coordinates,
-retained correspondence, artificial endpoint, companion additions, and charge check. Results,
+retained correspondence, recorded unobserved tail, per-instance exclusions, artificial endpoint,
+companion additions, and charge check. Results,
 presentation, and multi-model export use the checked scoring receptor and carry the omission note.

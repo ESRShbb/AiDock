@@ -4,10 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import re
+from collections import defaultdict
 
 from aidd_docking.core.digests import sha256_bytes
 from .contracts import PreparationError, digest
-from .intake import _atom, select_complex
+from .intake import _atom, _conect_serials, _instance, select_complex
 from .meeko_adapter import parse_pdbqt
 from .receptor import SIDECHAINS, VARIANTS
 from .repair import RepairPolicy, _PDBFIXER_GEOMETRY_IDENTITY, _parse, _within
@@ -17,6 +18,12 @@ from .site import SiteDefinition, reference_heavy_coordinates
 POLICY = 'omit_distal_incomplete_terminal_stub_v1'
 CLEARANCE = 8.0
 INTERFACE_SCREEN = 5.0
+SUPPORTED_COMPONENT_ELEMENTS = {'B', 'C', 'N', 'O', 'F', 'Si', 'P', 'S', 'Cl', 'Br', 'I'}
+HYDROGEN_ELEMENTS = {'H', 'D', 'T'}
+WATER_RESIDUES = {'HOH', 'WAT', 'DOD'}
+EXCLUDE_NONESSENTIAL = 'exclude_nonessential_noncovalent'
+_MISSING_ROW = re.compile(r'REMARK 465\s+(?:(\d+)\s+)?([A-Z0-9]{3})\s+(\w)\s+(-?\d+)([A-Za-z]?)\s*')
+_MISSING_PREFIX = re.compile(r'REMARK 465\s+(?:(\d+)\s+)?([A-Z0-9]{3})\s+(\w)\s+\S')
 SIDECHAIN_CHARGE = {'ARG': 1, 'LYS': 1, 'HIP': 1, 'ASP': -1, 'GLU': -1}
 
 
@@ -26,10 +33,28 @@ def refuse(code, message):
 
 def check_option(value):
     fields = {'policy', 'residue', 'reviewed_by', 'role_evidence', 'assembly_evidence', 'component_evidence'}
-    if (type(value) is not dict or set(value) != fields or
-        any(type(v) is not str or not v.strip() for v in value.values()) or
+    if (type(value) is not dict or not fields <= set(value) <= fields | {'component_exclusions'} or
+        any(type(value[k]) is not str or not value[k].strip() for k in fields) or
         value['policy'] != POLICY or not re.fullmatch(r'[A-Za-z0-9]:-?\d+', value['residue'])):
         refuse('OPTION', 'Declare the versioned policy, one exact residue, reviewer, and terminal role, assembly and component evidence')
+
+    if 'component_exclusions' in value:
+        _component_decisions(value['component_exclusions'])
+
+
+def _component_decisions(records):
+    if type(records) is not list or not records:
+        refuse('COMPONENT', 'Use a nonempty list of reviewed component exclusions, or omit it')
+    decisions = {}
+    for row in records:
+        if (type(row) is not dict or set(row) != {'instance', 'decision', 'evidence'} or
+            row['decision'] != EXCLUDE_NONESSENTIAL or type(row['evidence']) is not str or not row['evidence'].strip()):
+            refuse('COMPONENT', 'Each component needs an explicit nonessential noncovalent exclusion and evidence')
+        key = _instance(row['instance'])
+        if key in decisions:
+            refuse('COMPONENT', 'Duplicate component exclusion review')
+        decisions[key] = row
+    return decisions
 
 
 def _bound_option(binding):
@@ -38,7 +63,7 @@ def _bound_option(binding):
     check_option(binding['option'])
 
 
-def _sequence(lines, chain, observed):
+def _sequence(lines, chain, model, observed):
     records = [row for row in lines if row.startswith('SEQRES') and row[11:12] == chain]
     try:
         sequence = [name for row in records for name in row[19:70].split()]
@@ -48,16 +73,31 @@ def _sequence(lines, chain, observed):
         valid = False
     missing = {}
     for row in lines:
-        match = re.fullmatch(r'REMARK 465\s+(?:\d+\s+)?([A-Z0-9]{3})\s+(\w)\s+(-?\d+)([A-Za-z]?)\s*', row)
-        if match and match[2] == chain:
-            number = int(match[3])
-            if match[4] or number >= min(observed) or number in missing:
-                refuse('BOUNDARY', 'Only explicitly annotated missing N-terminal prefix residues can supplement SEQRES')
-            missing[number] = match[1]
+        match = _MISSING_ROW.fullmatch(row)
+        if match is None:
+            prefix = _MISSING_PREFIX.match(row)
+            if prefix and prefix[3] == chain and (prefix[1] is None or int(prefix[1]) == model):
+                refuse('BOUNDARY', 'Malformed missing-residue annotation on the selected chain and model')
+            continue
+        annotated_model, name, annotated_chain, raw_number, insertion = match.groups()
+        if annotated_chain != chain or (annotated_model is not None and int(annotated_model) != model):
+            continue
+        number = int(raw_number)
+        if name not in SIDECHAINS:
+            refuse('BOUNDARY', 'Missing terminal residues need explicit standard residue identities')
+        if insertion or min(observed) <= number <= max(observed) or number in missing:
+            refuse('BOUNDARY', 'Missing-residue annotations must specify unique residues outside the observed interval')
+        missing[number] = name
     aligned = dict(sorted((missing | observed).items()))
-    if not valid or sequence != list(aligned.values()):
-        refuse('BOUNDARY', 'Complete SEQRES must map to the observed chain and any explicit missing prefix')
-    return {'seqres': sequence, 'residue_numbers': list(aligned), 'unobserved_n_prefix': list(sorted(missing))}
+    if (not valid or list(aligned) != list(range(min(aligned), max(aligned)+1)) or
+        sequence != list(aligned.values())):
+        refuse('BOUNDARY', 'SEQRES must match contiguous numbered observed residues and their recorded terminal extensions')
+    result = {'seqres': sequence, 'residue_numbers': list(aligned),
+              'unobserved_n_prefix': [n for n in aligned if n < min(observed)]}
+    suffix = [n for n in aligned if n > max(observed)]
+    if suffix:
+        result['unobserved_c_suffix'] = suffix
+    return result
 
 
 def _atom_fact(atom):
@@ -88,23 +128,46 @@ def _original_model(original, selector):
             yield _atom(line)
 
 
-def _context(original, selector, chain, anchors):
-    reference = tuple(selector['reference'][key] for key in ('chain', 'number', 'insertion', 'name'))
+def _context(original, selector, chain, anchors, option):
+    reference = _instance(selector['reference'])
+    reviewed = _component_decisions(option['component_exclusions']) if 'component_exclusions' in option else {}
+    excluded = {_instance(row['instance']): row['reason'] for row in selector['exclude_residues']}
+    components = defaultdict(list)
     interface = []
-    for atom in _original_model(original, selector):
+    atoms = list(_original_model(original, selector))
+    for atom in atoms:
         instance = atom['instance']
         if instance == reference:
             continue
+        if atom['element'] not in SUPPORTED_COMPONENT_ELEMENTS | HYDROGEN_ELEMENTS:
+            refuse('COMPONENT', 'Metal or unsupported component element requires a separate chemistry route')
         if atom['line'].startswith('HETATM'):
-            if instance[3] not in {'HOH', 'WAT', 'DOD'} or atom['element'] not in {'O', 'H', 'D', 'T'}:
-                refuse('COMPONENT', 'An additional non-water component needs a supported chemistry route')
-            continue
-        if instance[0] != chain:
+            if instance[3] in WATER_RESIDUES:
+                if atom['element'] not in {'O'} | HYDROGEN_ELEMENTS:
+                    refuse('COMPONENT', 'Water-labelled instance has unsupported chemistry')
+                continue
+            components[instance].append(atom['serial'])
+        elif instance[0] != chain:
             interface.append(atom['xyz'])
+    if set(components) != set(reviewed) or not set(components) <= set(excluded):
+        refuse('COMPONENT', 'Every non-water component needs a matching exact intake exclusion and individual review')
+    if components:
+        by_serial = {atom['serial']: atom['instance'] for atom in atoms}
+        for line in original.decode('ascii').splitlines():
+            if not line.startswith('CONECT'):
+                continue
+            first, *neighbors = _conect_serials(line)
+            source = by_serial.get(first)
+            for other in neighbors:
+                target = by_serial.get(other)
+                if source != target and (source in components or target in components):
+                    refuse('COMPONENT', 'A reviewed component has an external CONECT endpoint')
     nearest = min((math.dist(x, y) for x in anchors for y in interface), default=None)
     if nearest is not None and nearest <= INTERFACE_SCREEN:
         refuse('INTERFACE', 'An observed chain interface is within 5 Å of the stub or new endpoint')
-    return nearest
+    decisions = [dict(reviewed[key], atom_serials=sorted(components[key]), intake_reason=excluded[key])
+                 for key in sorted(components)]
+    return nearest, decisions
 
 
 @dataclass(frozen=True)
@@ -123,7 +186,7 @@ def project(selected, original, binding, site, state):
     checked, preview, reference, _, selection = select_complex(original, selector)
     if checked != selected or not site.reference_coordinates:
         refuse('SOURCE', 'Original selection and confirmed observed reference must bind this site')
-    if any(atom['element'] not in {'B', 'C', 'N', 'O', 'F', 'Si', 'P', 'S', 'Cl', 'Br', 'I'} for atom in reference):
+    if any(atom['element'] not in SUPPORTED_COMPONENT_ELEMENTS for atom in reference):
         refuse('REFERENCE', 'Projection requires an observed organic reference without metal centers')
     if sorted(reference_heavy_coordinates(preview, 'pdb')) != sorted(site.reference_coordinates):
         refuse('REFERENCE', 'Site ligand coordinates differ from the selected original ligand')
@@ -150,7 +213,7 @@ def project(selected, original, binding, site, state):
     observed = {residues[key]['number']: residues[key]['name'] for key in chain_ids}
     if list(observed) != list(range(min(observed), max(observed)+1)) or len(observed) != len(chain_ids):
         refuse('BOUNDARY', 'Require ordered unique construct residue identities')
-    sequence = _sequence(lines, chain, observed)
+    sequence = _sequence(lines, chain, selector['model'], observed)
     endpoint_id = chain_ids[-2]
     endpoint = residues[endpoint_id]
     expected = {'N', 'CA', 'C', 'O', *SIDECHAINS.get(endpoint['name'], '').split()}
@@ -169,7 +232,7 @@ def project(selected, original, binding, site, state):
     if any(line.startswith((b'LINK  ', b'SSBOND', b'MODRES')) for line in original.splitlines()):
         refuse('COMPONENT', 'Original complex has special connectivity or modified-residue records')
     points = [a['xyz'] for a in stub['atoms'] + endpoint_atoms]
-    interface = _context(original, selector, chain, points)
+    interface, exclusions = _context(original, selector, chain, points, option)
     ligand_min = min(math.dist(x, y) for x in points for y in site.reference_coordinates)
     if ligand_min <= INTERFACE_SCREEN:
         refuse('REFERENCE_CONTACT', 'Observed reference ligand contacts the proposed change')
@@ -206,6 +269,11 @@ def project(selected, original, binding, site, state):
         'missing_atom_geometry': 'unknown', 'builder_route': 'existing_atom_only_repair',
         'note': f'{rid} remains in the selected observations. The scoring receptor omits its incomplete stub and models {endpoint_id} as a charged C terminus.',
     }
+    if sequence.get('unobserved_c_suffix'):
+        trace['boundary'] = 'observed_c_end_before_annotated_missing_tail'
+        trace['note'] += ' The annotated unobserved C-terminal tail remains unmodeled.'
+    if exclusions:
+        trace['component_exclusions'] = exclusions
     return Projection(data, dict(state, templates=templates, source_sha256=sha256_bytes(data)), trace)
 
 

@@ -24,14 +24,14 @@ SITE = {'method': 'reference_ligand', 'frame_id': '3P5O-author-control', 'frame_
         'confirmed': True, 'padding': 6.0}
 
 
-def derivative(*, residue='GLU', keep=('N',), change=None):
+def derivative(*, residue='GLU', keep=('N',), change=None, keep_components=False):
     rows = (PUBLIC/'complex.pdb').read_text().splitlines(keepends=True)
     edos = {int(row[6:11]) for row in rows if row.startswith('HETATM') and row[17:20]=='EDO'}
     output = []
     for row in rows:
-        if row.startswith('HETATM') and row[17:20]=='EDO':
+        if not keep_components and row.startswith('HETATM') and row[17:20]=='EDO':
             continue
-        if row.startswith('CONECT') and any(int(row[i:i+5]) in edos for i in range(6, len(row.rstrip()), 5)):
+        if not keep_components and row.startswith('CONECT') and any(int(row[i:i+5]) in edos for i in range(6, len(row.rstrip()), 5)):
             continue
         if row.startswith(('ATOM  ', 'TER   ')) and row[21:27]=='A 168 ':
             if row.startswith('ATOM') and row[12:16].strip() not in keep:
@@ -89,7 +89,7 @@ def test_opt_in_never_calls_a_builder(monkeypatch, stub):
     assert plan_pocket_preparation(data, intent, state, original=original) == result
 
 
-@pytest.mark.parametrize('mask', [('N', 'CA'), ('N','CA','C','O','CB','CG','CD','OE1','OE2'),
+@pytest.mark.parametrize('mask', [('N', 'CA'), ('N','CA','C','O','CB','CG','CD'), ('N','CA','C','O','CB','CG','CD','OE1','OE2'),
                                   ('N','CA','C','O','CB','CG','CD','OE1','OE2','OXT')])
 def test_other_masks_refuse_and_legacy_is_unchanged(mask):
     original = derivative(keep=mask)
@@ -136,3 +136,129 @@ def test_original_and_site_binding():
         project(data, original, intent['preparation']['projection'],
                 replace(site, source='explicit', padding=None, raw_size=None, expanded_axes=(), center=(site.center[0], site.center[1]-18, site.center[2]+10)), state)
     assert error.value.code == 'PROJECTION_CLEARANCE'
+
+
+def with_extensions(rows, *, prefix=(), suffix=(), remarks=()):
+    sequence = [name for row in rows if row.startswith('SEQRES') for name in row[19:70].split()]
+    sequence = [*prefix, *sequence, *suffix]
+    seqres = [f'SEQRES {i//13+1:3d} A {len(sequence):4d}  ' + ' '.join(sequence[i:i+13]) + '\n'
+              for i in range(0, len(sequence), 13)]
+    return seqres + [f'REMARK 465 {row}\n' for row in remarks] + [
+        row for row in rows if not row.startswith('SEQRES')]
+
+
+def multi_model(rows):
+    prefixes = ('ATOM  ', 'HETATM', 'TER   ')
+    coordinates = [row for row in rows if row.startswith(prefixes)]
+    return ([row for row in rows if not row.startswith(('END', *prefixes))]
+            + ['MODEL        1\n', *coordinates, 'ENDMDL\n',
+               'MODEL        2\n', *coordinates, 'ENDMDL\n', 'END\n'])
+
+
+def test_sequence_backed_prefix_and_suffix_bind_chosen_model():
+    source = derivative(residue='PRO', change=lambda rows: multi_model(with_extensions(
+        rows, prefix=('THR',), suffix=('GLY', 'SER'),
+        remarks=('    THR A    41', '  2 GLY A   169', '  2 SER A   170',
+                 '  1 LYS A   169', '  2 TYR B   169'))))
+    selector = dict(SELECTOR, model=2)
+    data, intent, state = compiled(source, selector=selector)
+    plan = plan_pocket_preparation(data, intent, state, original=source)
+    assert plan['blockers'] == []
+    trace = plan['projection']
+    assert trace['sequence']['unobserved_n_prefix'] == [41]
+    assert trace['sequence']['unobserved_c_suffix'] == [169, 170]
+    assert trace['sequence']['seqres'][-3:] == ['PRO', 'GLY', 'SER']
+    assert trace['boundary'] == 'observed_c_end_before_annotated_missing_tail'
+    assert trace['endpoint']['residue'] == 'A:167' and trace['omitted'][0]['resid'] == 'A:168'
+    assert trace['selectors']['model'] == 2
+    assert 'tail remains unmodeled' in trace['note']
+    projected = project(data, source, intent['preparation']['projection'], SiteDefinition.from_dict(intent['site']), state)
+    assert not {'A:41', 'A:168', 'A:169', 'A:170'} & set(_parse(projected.data)[1])
+    assert 'REMARK 465   2 SER A   170' in projected.data.decode()
+    changed = source.replace(b'SER A   170', b'THR A   170')
+    assert plan_pocket_preparation(data, intent, state, original=changed)['blockers'][0]['code'] == 'PROJECTION_SOURCE'
+    selected, changed_intent, changed_state = compiled(changed, selector=selector)
+    assert plan_pocket_preparation(selected, changed_intent, changed_state, original=changed)['blockers'][0]['code'] == 'PROJECTION_BOUNDARY'
+
+
+@pytest.mark.parametrize('remarks', [
+    ('GLY A 169', 'SER A 171'),
+    ('GLY A 169', 'THR A 170'),
+    ('GLY A 169', 'SER A 170', 'SER A 170'),
+    ('GLY A 169', 'SER A 170', 'ALA A 100'),
+    ('GLY A 169', 'SER A 170', 'GLU A 168'),
+    ('GLY A 169', 'SER A 170A'),
+    ('GLY A 169', 'SER A malformed'),
+    ('2 GLY A 169', '2 SER A 170'),
+])
+def test_suffix_requires_contiguous_matching_evidence(remarks):
+    source = derivative(change=lambda rows: with_extensions(rows, suffix=('GLY', 'SER'), remarks=remarks))
+    data, intent, state = compiled(source)
+    plan = plan_pocket_preparation(data, intent, state, original=source)
+    assert plan['repair_plan'] is None
+    assert plan['blockers'][0]['code'] == 'PROJECTION_BOUNDARY'
+
+
+def component_options():
+    intake = [{'instance': {'chain': 'A', 'number': str(number), 'insertion': '', 'name': 'EDO'},
+               'reason': 'Exact crystallization-solvent exclusion for this derived software control'}
+              for number in (2, 3, 4, 169)]
+    reviews = [dict(instance=row['instance'], decision='exclude_nonessential_noncovalent',
+                    evidence='Recorded crystallization cosolvent in the public 3P5O source') for row in intake]
+    return dict(SELECTOR, exclude_residues=intake), dict(OPTION, component_exclusions=reviews)
+
+
+def test_reviewed_public_cosolvents_keep_individual_source_identities():
+    source = derivative(keep_components=True)
+    selector, option = component_options()
+    data, intent, state = compiled(source, selector=selector, option=option)
+    plan = plan_pocket_preparation(data, intent, state, original=source)
+    assert plan['blockers'] == []
+    provenance = plan['projection']['component_exclusions']
+    assert {x['instance']['number'] for x in provenance} == {'2', '3', '4', '169'}
+    for row in provenance:
+        residue = row['instance']
+        assert row['atom_serials'] == sorted(int(r[6:11]) for r in source.decode().splitlines()
+            if r.startswith('HETATM') and r[17:20] == 'EDO' and r[22:26].strip() == residue['number'])
+        assert row['intake_reason'] == selector['exclude_residues'][0]['reason']
+    assert b'EDO' not in data
+    option['component_exclusions'].pop()
+    incomplete = copy.deepcopy(intent)
+    from aidd_docking.preparation.contracts import digest
+    incomplete['preparation']['projection']['option'] = option
+    incomplete['self_digest'] = digest({k: v for k, v in incomplete.items() if k != 'self_digest'})
+    assert plan_pocket_preparation(data, incomplete, state, original=source)['blockers'][0]['code'] == 'PROJECTION_COMPONENT'
+
+
+@pytest.mark.parametrize('decision', ['essential', 'unresolved', 'exclude_noncovalent'])
+def test_unsafe_component_decisions_fail(decision):
+    source = derivative(keep_components=True)
+    selector, option = component_options()
+    option['component_exclusions'][0]['decision'] = decision
+    with pytest.raises(PreparationError, match='nonessential noncovalent'):
+        compiled(source, selector=selector, option=option)
+
+
+def component_atoms(rows):
+    return [i for i, row in enumerate(rows) if row.startswith('HETATM') and row[17:20] == 'EDO']
+
+
+def introduce_metal(rows):
+    i = component_atoms(rows)[0]
+    rows[i] = rows[i][:76] + 'ZN\n'
+    return rows
+
+
+def introduce_cross_component_bond(rows):
+    first, last = (rows[i][6:11] for i in (component_atoms(rows)[0], component_atoms(rows)[-1]))
+    return rows + [f'CONECT{first}{last}\n']
+
+
+@pytest.mark.parametrize('change', [introduce_metal, introduce_cross_component_bond])
+def test_review_does_not_override_metal_or_external_bonds(change):
+    source = derivative(keep_components=True, change=change)
+    selector, option = component_options()
+    data, intent, state = compiled(source, selector=selector, option=option)
+    result = plan_pocket_preparation(data, intent, state, original=source)
+    assert result['blockers'][0]['code'] == 'PROJECTION_COMPONENT'
+    assert result['repair_plan'] is None
