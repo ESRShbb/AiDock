@@ -427,6 +427,6 @@ def test_projected_export_requires_scoring_receptor_and_discloses_omission(tmp_p
 def test_projection_disclosure_has_its_own_result_note():
     from aidd_docking.results.bundle import _readme
     note = 'Literal scoring projection notice.'
-    text = _readme('case', 'job', 'completed', 1, [], projection_note=note)
+    text = _readme('case', 'job', 'completed', 1, [], projection_note=note).decode('utf-8')
     assert '**评分受体的末端处理**\n\n' + note in text
     assert '**未观测受体模型' not in text
