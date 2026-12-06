@@ -48,24 +48,92 @@ def number(value, label):
 
 
 def checked_projection(provenance, manifest, receptor_sha):
-    projection = manifest.get('receptor_projection')
-    requested = manifest.get('request', {}).get('original_complex') is not None
-    if projection is None and not requested and 'receptor_projection' not in provenance:
-        return None
+    """Validate projection intent independently of original-complex ownership."""
+    from aidd_docking.preparation.contracts import digest
     from aidd_docking.preparation.projection import POLICY
-    outputs = {row['kind']: row['sha256'] for row in manifest.get('outputs', [])}
-    roles = {row['role']: row.get('sha256') for row in provenance.get('inputs', [])}
-    decision = manifest.get('site_preparation', {}).get('projection', {})
+
+    def fail():
+        refuse('PRESENT_PROJECTION', 'Projection intent, scoring receptor and omission disclosure must match retained bindings')
+
+    def object_field(parent, key):
+        value = parent.get(key, {})
+        if type(value) is not dict:
+            fail()
+        return value
+
+    def inventory(rows, key):
+        if type(rows) is not list or any(type(row) is not dict or type(row.get(key)) is not str for row in rows):
+            fail()
+        mapped = {row[key]: row for row in rows}
+        if len(mapped) != len(rows):
+            fail()
+        return mapped
+
+    request = object_field(manifest, 'request')
+    preparation = object_field(object_field(request, 'site_intent'), 'preparation')
+    decisions = object_field(manifest, 'site_preparation')
+    outputs = inventory(manifest.get('outputs', []), 'kind')
+    roles = inventory(provenance.get('inputs', []), 'role')
+    requested = 'projection' in preparation
+    projection = manifest.get('receptor_projection')
+    projection_evidence = ('receptor_projection' in manifest or 'receptor_projection' in provenance or
+                           'projection' in decisions or 'receptor_projection_map' in outputs or
+                           'preparation:receptor_projection_map' in roles)
+    connected = 'connectivity_selection' in request
+    has_original = ('original_complex' in request or 'original_complex_pdb' in outputs or
+                    'preparation:original_complex_pdb' in roles)
+    if not requested and not connected:
+        if projection_evidence or has_original or 'connectivity_selection' in manifest:
+            fail()
+        return None
+
+    def binding_matches(kind, expected):
+        output = outputs.get(kind, {})
+        retained = roles.get('preparation:' + kind, {})
+        return all(output.get(key) == retained.get(key) == expected.get(key) for key in ('sha256', 'size_bytes')) and (
+            type(expected.get('sha256')) is str and len(expected['sha256']) == 64 and
+            all(c in '0123456789abcdef' for c in expected['sha256']) and
+            type(expected.get('size_bytes')) is int and expected['size_bytes'] >= 0)
+
+    original = object_field(request, 'original_complex')
+    request_digest = digest(request)
+    if (not binding_matches('original_complex_pdb', original) or
+            manifest.get('request_digest') != request_digest or provenance.get('request_digest') != request_digest):
+        fail()
+    if connected:
+        selection = object_field(manifest, 'connectivity_selection')
+        selectors = object_field(request, 'connectivity_selection')
+        if (requested or projection_evidence or not preparation or not selectors or
+                selection.get('selectors') != selectors or
+                selection.get('schema_id') != 'aidd-complex-intake-v1' or
+                selection.get('source_sha256') != original['sha256'] or
+                selection.get('receptor_sha256') != object_field(request, 'receptor').get('sha256') or
+                not binding_matches('receptor_source_pdb', request['receptor']) or
+                type(selection.get('scoring_selection')) is not dict or
+                type(manifest.get('receptor_disulfides')) is not dict or
+                manifest['receptor_disulfides'] != provenance.get('receptor_disulfides')):
+            fail()
+        return None
+
+    intent = object_field(preparation, 'projection')
+    decision = object_field(decisions, 'projection')
+    note = decision.get('note')
     linked = {'receptor_pdbqt': 'scoring_pdbqt_sha256', 'receptor_projection_map': 'map_sha256'}
-    if (not requested or type(projection) is not dict or
+    if ('connectivity_selection' in manifest or 'receptor_disulfides' in manifest or
+        object_field(intent, 'option').get('policy') != POLICY or intent.get('source_sha256') != original['sha256'] or
+        decision.get('policy') != POLICY or decision.get('review') != intent['option'] or
+        decision.get('original_sha256') != original['sha256'] or decision.get('selectors') != intent.get('selector') or
+        decision.get('selected_sha256') != object_field(request, 'receptor').get('sha256') or
+        not binding_matches('receptor_source_pdb', request.get('receptor', {})) or
+        type(projection) is not dict or
         set(projection) != {'policy', 'scoring_pdb_sha256', 'scoring_pdbqt_sha256', 'map_sha256', 'note'} or
         projection != provenance.get('receptor_projection') or projection['policy'] != POLICY or
-        projection['scoring_pdb_sha256'] != receptor_sha or type(projection['note']) is not str or
-        projection['note'] != decision.get('note') or
-        projection['note'] not in manifest.get('warnings', []) or projection['note'] not in provenance.get('warnings', []) or
-        any(not isinstance(projection[field], str) or projection[field] != outputs.get(kind) or
-            projection[field] != roles.get('preparation:'+kind) for kind, field in linked.items())):
-        refuse('PRESENT_PROJECTION', 'Scoring receptor and omission disclosure must match retained preparation and result bindings')
+        projection['scoring_pdb_sha256'] != receptor_sha or type(note) is not str or not note.strip() or
+        projection['note'] != note or
+        any(type(obj.get('warnings')) is not list or note not in obj['warnings'] for obj in (manifest, provenance)) or
+        any(not binding_matches(kind, outputs.get(kind, {})) or projection[field] != outputs[kind]['sha256']
+            for kind, field in linked.items())):
+        fail()
     return projection
 
 

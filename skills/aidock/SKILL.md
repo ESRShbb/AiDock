@@ -153,6 +153,28 @@ SDF: retain its native cause and100000 limit. No larger budget, altered CIP,
 metal extension, box expansion or topology guess is allowed here. A diagnostic
 protein-only view is not an authorized cleaned receptor.
 
+Read connectivity by individual atom pair. The JSON report keeps the original
+LINK, SSBOND, CONECT and MODRES lines, including repeat records, alongside
+resolved model, chain, insertion, altloc and symmetry evidence. Only
+identity-image, unique, full-occupancy SG endpoints in the selected receptor
+enter the standard disulfide route. Put each observed pair in
+`receptor.state.disulfides` and declare CYX at both residues in the compact
+state overrides. Explicit full template tables use CYX, NCYX or CCYX according
+to the declared peptide segments. The prepared manifest binds both directions
+of the Meeko polymer bond, the scoring sulfur atom map and residue charge.
+Read the source selection receipt for exact omitted identities and reasons.
+Keep linked references, unresolved cysteine conformers, modified residues,
+glycan attachments and ion contacts blocked where their chemistry is unsupported.
+A large reference distance alone does not authorize removal. Use generic
+component exclusions only for reviewed noncovalent cosolvents.
+Monatomic halides are ions. Halogen atoms within a multi-atom ligand remain
+part of that ligand. Cosolvent exclusions and chain selection cannot authorize
+ion omission. A reviewed dry omission policy for simple distal counterions
+is deferred pending host, symmetry, replay and post-pose clearance validation.
+Native retention of N-linked glycans in the pinned scoring model is unsupported.
+A dry glycan omission would be a separate scoring projection requiring validated
+component extent, retained ASN chemistry and site/interface/symmetry evidence.
+
 Use the compact worksheet's protocol, inputs, preflight_ref and decisions. Rows
 record exact target_id, category, observed_evidence, alternatives, choice,
 rationale, uncertainty and existing config_field. Cite a report path/issue ID or

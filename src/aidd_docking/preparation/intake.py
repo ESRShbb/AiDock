@@ -12,6 +12,7 @@ import re
 from aidd_docking.core.digests import sha256_bytes
 from .contracts import PreparationError
 from ._pdb_element import pdb_element
+from .connectivity import classify_connectivity, selected_ssbond_records, heterogen_classes, ION_COMPONENTS, _serials
 
 MAX_MATCHES = 4096
 MAX_SEARCH_NODES = 1000000
@@ -49,14 +50,32 @@ def _atom(line):
 
 def _conect_serials(line):
     try:
-        ids = [int(line[i:i+5]) for i in range(6, len(line.rstrip()), 5) if line[i:i+5].strip()]
-    except ValueError:
-        refuse('INTAKE_CONNECTIVITY', 'Malformed CONECT')
-    if not ids:
-        refuse('INTAKE_CONNECTIVITY', 'Empty CONECT')
-    if len(ids) == 1:
-        refuse('INTAKE_CONNECTIVITY', 'CONECT requires a target serial after its source serial')
-    return ids
+        return _serials(line)
+    except ValueError as exc:
+        refuse('INTAKE_CONNECTIVITY', str(exc))
+
+
+def scan_model(data, model):
+    try:lines=data.decode('ascii').splitlines(keepends=True)
+    except (AttributeError,UnicodeError):refuse('INTAKE_PDB','Supply exact ASCII PDB bytes')
+    has_models=any(l.startswith('MODEL ') for l in lines);active=None;seen=set();selected=[];atoms=[]
+    for line in lines:
+        if line.startswith('MODEL '):
+            try:number=int(line[10:14])
+            except ValueError:refuse('INTAKE_MODEL','MODEL requires an integer serial')
+            if active is not None or number in seen:refuse('INTAKE_MODEL','Nested or repeated MODEL serial')
+            seen.add(number);active=number;continue
+        if line.startswith('ENDMDL'):
+            if active is None:refuse('INTAKE_MODEL','Unmatched ENDMDL')
+            active=None;continue
+        if line.startswith(('ATOM  ','HETATM')):
+            if has_models and active is None:refuse('INTAKE_MODEL','Atoms outside MODEL boundaries')
+            if (active if has_models else 1)==model:
+                atom=_atom(line);atoms.append(atom);selected.append(line)
+        elif line.startswith('TER') and (active if has_models else 1)==model:selected.append(line)
+    if active is not None or (model not in seen if has_models else model!=1):refuse('INTAKE_MODEL','Requested model absent or unterminated')
+    if len({a['serial'] for a in atoms})!=len(atoms):refuse('INTAKE_PDB','Duplicate serials in selected model')
+    return lines, atoms, selected
 
 
 def select_complex(data, selector):
@@ -77,68 +96,51 @@ def select_complex(data, selector):
         key=_instance(item['instance'])
         if key in exclusions or key==reference:refuse('INTAKE_SELECTOR','Duplicate/excluded reference selector')
         exclusions[key]=item['reason']
-    try:lines=data.decode('ascii').splitlines(keepends=True)
-    except (AttributeError,UnicodeError):refuse('INTAKE_PDB','Supply exact ASCII PDB bytes')
-    has_models=any(l.startswith('MODEL ') for l in lines);active=None;seen=set();selected=[];atoms=[];global_links=[]
-    for line in lines:
-        if line.startswith('MODEL '):
-            try:number=int(line[10:14])
-            except ValueError:refuse('INTAKE_MODEL','MODEL requires an integer serial')
-            if active is not None or number in seen:refuse('INTAKE_MODEL','Nested or repeated MODEL serial')
-            seen.add(number);active=number;continue
-        if line.startswith('ENDMDL'):
-            if active is None:refuse('INTAKE_MODEL','Unmatched ENDMDL')
-            active=None;continue
-        if line.startswith(('CONECT','LINK  ','SSBOND','MODRES')):global_links.append(line)
-        if line.startswith(('ATOM  ','HETATM')):
-            if has_models and active is None:refuse('INTAKE_MODEL','Atoms outside MODEL boundaries')
-            if (active if has_models else 1)==model:
-                atom=_atom(line);atoms.append(atom);selected.append(line)
-        elif line.startswith('TER') and (active if has_models else 1)==model:selected.append(line)
-    if active is not None or (model not in seen if has_models else model!=1):refuse('INTAKE_MODEL','Requested model absent or unterminated')
-    if len({a['serial'] for a in atoms})!=len(atoms):refuse('INTAKE_PDB','Duplicate serials in selected model')
+    lines, atoms, selected = scan_model(data, model)
     present={a['instance'] for a in atoms}
     if reference not in present or any(k not in present for k in exclusions):refuse('INTAKE_SELECTION_MISSING','Reference or explicit excluded instance absent in selected model')
     if any(c not in {a['instance'][0] for a in atoms if a['line'].startswith('ATOM  ')} for c in chains):
         refuse('INTAKE_SELECTION_MISSING','Every selected protein chain needs ATOM records')
     protein=[a for a in atoms if a['line'].startswith('ATOM  ') and a['instance'][0] in chains]
     if any(a['instance'] in exclusions or a['instance']==reference for a in protein):refuse('INTAKE_SELECTOR','Cannot exclude/select a protein ATOM instance as the small-molecule reference')
+    component_classes = heterogen_classes(atoms)
+    if component_classes.get(reference) in ION_COMPONENTS:
+        refuse('INTAKE_REFERENCE', 'An ion or metal component cannot be selected as the small-molecule reference.')
     ref_all=[a for a in atoms if a['instance']==reference]
     if alt and not any(a['altloc']==alt for a in ref_all):refuse('INTAKE_ALTLOC','Requested reference altloc absent')
     if not alt and any(a['altloc'] for a in ref_all):refuse('INTAKE_ALTLOC','Choose reference altloc explicitly; no first candidate')
     ref=[a for a in ref_all if a['altloc'] in ('',alt) and a['element'] not in ('H','D','T')]
     if not ref or len({a['name'] for a in ref})!=len(ref):refuse('INTAKE_REFERENCE','Reference must have unique selected heavy-atom names')
     if any(a['occupancy']!=1 for a in ref):refuse('INTAKE_REFERENCE','Reference coordinates require full occupancy; receptor unobserved policy does not authorize ligand geometry')
+    connectivity, edges = classify_connectivity(lines, atoms, model, chains, reference=reference, ref=ref)
+    if connectivity['stops']:
+        first = connectivity['stops'][0]
+        exc = PreparationError('INTAKE_CONNECTIVITY', first['reason'] + ' ' + first['next_action'], stage='intake')
+        exc.evidence = connectivity
+        raise exc
+    retained_records = selected_ssbond_records(connectivity)
     protein_ids={a['serial'] for a in protein}
     counts=Counter()
+    omitted={}
     for atom in atoms:
         key=atom['instance']
         if atom['serial'] in protein_ids:continue
+        component = component_classes.get(key)
         if key==reference:reason='selected_reference_outside_receptor'
+        elif component in ION_COMPONENTS:
+            refuse('INTAKE_COMPONENT', f'{key} {atom["name"]} requires ion-specific scoring treatment. '
+                   'Generic cosolvent exclusions and chain selection cannot authorize omitting an ion.')
         elif key[0] not in chains:reason='unselected_chain'
-        elif key[3] in ('HOH','WAT','DOD'):reason='explicit_dry_water'
+        elif component == 'water':reason='explicit_dry_water'
+        elif component == 'glycan_component':
+            refuse('INTAKE_COMPONENT', f'{key} {atom["name"]} requires glycan-specific scoring treatment. '
+                   'Generic cosolvent exclusions cannot authorize a dry glycan omission.')
         elif key in exclusions:reason='explicit_nonwater_exclusion'
         else:refuse('INTAKE_COMPONENT','Unsupported retained-chain component '+str(key)+'; supply explicit noncovalent exclusion or supported chemistry, never delete implicitly')
         counts[reason+':'+key[3]]+=1
-    protein_ids={a['serial'] for a in protein};ref_ids={a['serial'] for a in ref};edges=set();retained_records=[]
-    for line in global_links:
-        if line.startswith('CONECT'):
-            ids = _conect_serials(line)
-            for other in ids[1:]:
-                pair={ids[0],other}
-                if pair&protein_ids:
-                    if not pair<=protein_ids:refuse('INTAKE_CONNECTIVITY','Selected protein has an external CONECT endpoint; no component/coordination deletion')
-                    if line not in retained_records:retained_records.append(line)
-                if pair<=ref_ids and len(pair)==2:edges.add(tuple(sorted(pair)))
-                elif pair&ref_ids and not pair<=ref_ids:
-                    # Hydrogens on this same ligand may be absent from the heavy graph.
-                    all_ref_ids={a['serial'] for a in ref_all}
-                    if not pair<=all_ref_ids:refuse('INTAKE_CONNECTIVITY','Covalent/coordination-linked reference unsupported')
-        elif line.startswith(('LINK  ','SSBOND','MODRES')):
-            if line.startswith('LINK  '):touch= line[21:22] in chains or line[51:52] in chains or line[21:22]==reference[0] or line[51:52]==reference[0]
-            elif line.startswith('SSBOND'):touch=line[15:16] in chains or line[29:30] in chains
-            else:touch=line[16:17] in chains
-            if touch:refuse('INTAKE_CONNECTIVITY','Selected chain/reference has '+line[:6].strip()+'; explicit supported component/state treatment is required')
+        if retained_records:
+            item = omitted.setdefault(key, {'instance': list(key), 'reason': reason, 'atom_serials': []})
+            item['atom_serials'].append(atom['serial'])
     # Missing-residue annotations and selected TER/SEQRES stay as evidence; no gap closure.
     context=[l for l in lines if l.startswith(('REMARK 465','REMARK 470')) or (l.startswith('SEQRES') and l[11:12] in chains)]
     body=[];last_selected=False
@@ -159,7 +161,16 @@ def select_complex(data, selector):
             'chemical_changes':[],'selection_changes':['explicit model/chains/dry receptor/reference selection; protein coordinates/occupancy/IDs unchanged',
                 'reference alternate label cleared only after explicit selection; reference hydrogen records not used'],
             'chemical_mapping':'not_assessed_until_inputs','topology':'original CONECT only; no distance-derived bonds'}
-    return receptor,reference_pdb,ref,sorted(edges),record
+    if connectivity['raw_records']:
+        record['connectivity'] = connectivity
+    if retained_records:
+        record['scoring_selection'] = {
+            'omitted_instances': list(omitted.values()),
+            'present': 'All selected protein atom lines and identity-image disulfides are retained.',
+            'atom_mapping': 'Original protein serials are unchanged during selection; see atom_mapping.json for PDBQT correspondence.',
+            'site_mapping': 'Selected reference uses original coordinates; see intake mapping and site_frame in the preparation manifest.',
+        }
+    return receptor,reference_pdb,ref,edges,record
 
 
 def _matches(elements, edges, atoms, target_edges):

@@ -8,47 +8,14 @@ from pathlib import Path
 
 from ._io import read_file, sha
 from aidd_docking.preparation.contracts import PreparationError
-from aidd_docking.preparation.intake import _atom, _instance, map_reference
+from aidd_docking.preparation.intake import _instance, map_reference, scan_model
+from aidd_docking.preparation.connectivity import (
+    classify_connectivity, selected_ssbond_records, component_class, ION_COMPONENTS,
+)
 from aidd_docking.preparation.ligand import inspect_ligand
 from aidd_docking.preparation.repair import diagnose_receptor, SiteContext
 from aidd_docking.preparation.sdf_format import normalize_sdf_format
 from aidd_docking.preparation.site import geometry_from_points
-
-
-def _scan(data, model):
-    """Read one model with the same strict atom parser as execution intake."""
-    try:
-        lines = data.decode('ascii').splitlines(keepends=True)
-    except UnicodeError as exc:
-        raise PreparationError('INTAKE_PDB', 'ASCII PDB bytes required') from exc
-    has_models = any(l.startswith('MODEL ') for l in lines)
-    active, seen, atoms, selected = None, set(), [], []
-    for line in lines:
-        if line.startswith('MODEL '):
-            try:
-                serial = int(line[10:14])
-            except ValueError as exc:
-                raise PreparationError('INTAKE_MODEL', 'MODEL requires an integer serial') from exc
-            if active is not None or serial in seen:
-                raise PreparationError('INTAKE_MODEL', 'Nested/repeated model')
-            seen.add(serial); active = serial
-        elif line.startswith('ENDMDL'):
-            if active is None:
-                raise PreparationError('INTAKE_MODEL', 'Unmatched ENDMDL')
-            active = None
-        elif line.startswith(('ATOM  ', 'HETATM')):
-            if has_models and active is None:
-                raise PreparationError('INTAKE_MODEL', 'Atoms outside MODEL')
-            if (active if has_models else 1) == model:
-                atoms.append(_atom(line))
-                selected.append(line)
-        elif line.startswith('TER') and (active if has_models else 1) == model:
-            selected.append(line)
-    if active is not None or (model not in seen if has_models else model != 1):
-        raise PreparationError('INTAKE_MODEL', 'Requested model absent or unterminated')
-    if len({a['serial'] for a in atoms}) != len(atoms):
-        raise PreparationError('INTAKE_PDB', 'Duplicate serials in selected model')
-    return lines, atoms, selected
 
 
 def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference_altloc='', padding=6.0):
@@ -74,11 +41,11 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     identity = {k: {f: v for f, v in item.items() if f != 'data'} for k, item in sources.items()}
     axes, findings = {}, []
 
-    def finding(axis, code, message, *, evidence=None, decision='input_fix', status='BLOCKED'):
+    def finding(axis, code, message, *, evidence=None, decision='input_fix', status='BLOCKED', next_action=None):
         item = {'axis': axis, 'code': code, 'status': status, 'message': message,
                 'evidence': evidence or {}, 'inputs': identity, 'decision': decision,
                 'responsible_party': 'input_owner' if decision == 'input_fix' else 'scientific_reviewer',
-                'next_action': {'input_fix': 'Supply corrected explicitly identified input, then repeat read-only preflight.',
+                'next_action': next_action or {'input_fix': 'Supply corrected explicitly identified input, then repeat read-only preflight.',
                     'reviewed_modeling_choice': 'Review this specific evidence and record an explicit supported choice before execution.',
                     'unsupported_use_another_method': 'Use a separately reviewed supported input or another method; no automatic repair/exclusion.'}[decision]}
         findings.append(item)
@@ -107,7 +74,7 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     except PreparationError as exc:
         failure('ligand', exc)
     try:
-        lines, atoms, selected = _scan(sources['complex_pdb']['data'], model)
+        lines, atoms, selected = scan_model(sources['complex_pdb']['data'], model)
     except PreparationError as exc:
         failure('complex', exc)
         for axis in ('reference', 'components', 'connectivity', 'receptor', 'raw_site', 'map_reference', 'site_bound_receptor'):
@@ -121,13 +88,30 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     ref_all = [a for a in atoms if a['instance'] == key]
     ref = [a for a in ref_all if a['element'] not in ('H', 'D', 'T') and a['altloc'] in ('', reference_altloc)]
     axes['reference'] = {'status': 'PASS', 'evidence': {'instance': list(key), 'heavy_atoms': len(ref), 'altloc': reference_altloc}}
-    if (not ref or any(a['line'].startswith('ATOM  ') for a in ref_all) or
+    if component_class(ref_all) in ION_COMPONENTS:
+        finding('reference', 'INTAKE_REFERENCE', 'An ion or metal component cannot serve as the small-molecule reference.')
+    elif (not ref or any(a['line'].startswith('ATOM  ') for a in ref_all) or
         (reference_altloc and not any(a['altloc'] == reference_altloc for a in ref_all)) or
         (not reference_altloc and any(a['altloc'] for a in ref_all)) or
         len({a['name'] for a in ref}) != len(ref) or any(a['occupancy'] != 1 for a in ref)):
         finding('reference', 'INTAKE_REFERENCE', 'Require an exact nonprotein reference, explicit available altloc, unique heavy names and full occupancy')
     ref_valid = axes['reference']['status'] == 'PASS'
     ref_xyz = tuple(a['xyz'] for a in ref) if ref_valid else ()
+    connectivity, edges = classify_connectivity(lines, atoms, model, chains, reference=key, ref=ref)
+    axes['connectivity'] = {'status': 'PASS', 'evidence': {
+        'records': connectivity['raw_records'], 'bonds': connectivity['bonds'], 'model': model,
+        'linked_components': connectivity['linked_components']}}
+    for stop in connectivity['stops']:
+        finding('connectivity', 'INTAKE_CONNECTIVITY', stop['reason'], evidence=stop,
+                decision='unsupported_use_another_method', next_action=stop['next_action'])
+    for bond in connectivity['bonds']:
+        if bond['classification'] == 'disulfide':
+            finding('connectivity', 'RECEPTOR_DISULFIDE_REVIEW',
+                    'Observed sulfur pair ' + ' / '.join(
+                        f"{a['instance'][0]}:{a['instance'][1]}{a['instance'][2]} {a['name']}"
+                        for a in bond['endpoints']) + '.',
+                    evidence=bond, decision='reviewed_modeling_choice', status='REVIEW_REQUIRED',
+                    next_action='Declare this pair and CYX at both endpoints, then verify the native graph.')
     groups = defaultdict(list)
     protein_ids = {a['serial'] for a in protein}
     for atom in atoms:
@@ -139,41 +123,21 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     for instance, members in groups.items():
         record = {'instance': list(instance), 'atom_records': len(members),
                   'reference_min_angstrom': min((math.dist(a['xyz'], xyz) for a in members for xyz in ref_xyz), default=None)}
+        classification = component_class(members)
+        record['classification'] = classification
         component_records.append(record)
-        if instance[0] in chains and instance[3] not in ('HOH', 'WAT', 'DOD'):
-            metal = any(a['element'] in ('Mg', 'Zn', 'Mn', 'Fe', 'Ca', 'Cu', 'Co', 'Ni') for a in members)
-            finding('components', 'INTAKE_COMPONENT', 'Retained-chain component needs explicit supported treatment', evidence=record,
-                decision='unsupported_use_another_method' if metal else 'reviewed_modeling_choice',
-                status='BLOCKED' if metal else 'REVIEW_REQUIRED')
-    edges, retained_conect = set(), []
-    protein_ids, ref_ids, all_ref_ids = ({a['serial'] for a in v} for v in (protein, ref, ref_all))
-    axes['connectivity'] = {'status': 'PASS', 'evidence': {'records': []}}
-    for line in lines:
-        if line.startswith('CONECT'):
-            try:
-                ids = [int(line[i:i+5]) for i in range(6, len(line.rstrip()), 5) if line[i:i+5].strip()]
-                if len(ids) < 2 or any(i <= 0 for i in ids): raise ValueError
-            except ValueError:
-                finding('connectivity', 'INTAKE_CONNECTIVITY', 'Malformed or source-only CONECT', evidence={'record': line.rstrip()})
-                continue
-            for other in ids[1:]:
-                pair = {ids[0], other}
-                if pair <= ref_ids and len(pair) == 2: edges.add(tuple(sorted(pair)))
-                external = (bool(pair & protein_ids) and not pair <= protein_ids) or (bool(pair & ref_ids) and not pair <= all_ref_ids)
-                if external:
-                    finding('connectivity', 'INTAKE_CONNECTIVITY', 'External protein/reference CONECT requires unsupported chemistry treatment',
-                            evidence={'record': line.rstrip(), 'serials': sorted(pair)}, decision='unsupported_use_another_method')
-                if pair <= protein_ids and line not in retained_conect: retained_conect.append(line)
-        elif line.startswith(('LINK  ', 'SSBOND', 'MODRES')):
-            touched = (line[21:22] in (*chains, key[0]) or line[51:52] in (*chains, key[0])) if line.startswith('LINK  ') else (
-                line[15:16] in chains or line[29:30] in chains) if line.startswith('SSBOND') else line[16:17] in chains
-            if touched:
-                axes['connectivity']['evidence']['records'].append(line.rstrip())
-                finding('connectivity', 'INTAKE_CONNECTIVITY', 'Selected chain/reference has ' + line[:6].strip(),
-                        evidence={'record': line.rstrip()}, decision='unsupported_use_another_method')
-    # A diagnostic protein-only view is NOT a runnable cleaned receptor. It
-    # retains all selected ATOM/TER, missing records and internal CONECT; every
-    # omitted component is separately inventoried, bound to the original bytes.
+        if classification in ION_COMPONENTS:
+            finding('components', 'INTAKE_COMPONENT',
+                    'Ion-specific scoring treatment is required. Generic cosolvent exclusions and chain selection cannot authorize omitting this component.',
+                    evidence=record, decision='unsupported_use_another_method')
+        elif classification == 'glycan_component' and instance[0] in chains:
+            finding('components', 'INTAKE_COMPONENT',
+                    'Dry glycan omission requires complete extent, retained ASN chemistry and pocket/interface/symmetry evidence.',
+                    evidence=record, decision='unsupported_use_another_method')
+        elif instance[0] in chains and classification != 'water':
+            finding('components', 'INTAKE_COMPONENT', 'Retained-chain component needs explicit supported treatment',
+                    evidence=record, decision='reviewed_modeling_choice', status='REVIEW_REQUIRED')
+    # Advisory protein view retains the individually classified SG bonds.
     context = [l for l in lines if l.startswith(('REMARK 465', 'REMARK 470')) or (l.startswith('SEQRES') and l[11:12] in chains)]
     body = []; last = False
     protein_lines = {a['line'] for a in protein}
@@ -185,7 +149,7 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
             if last: body.append(line)
         elif line.startswith('TER') and last:
             body.append(line); last = False
-    receptor = ''.join(context + retained_conect + body).encode('ascii') + b'END\n'
+    receptor = ''.join(context + selected_ssbond_records(connectivity) + body).encode('ascii') + b'END\n'
     names = {f'{a["instance"][0]}:{a["instance"][1]}{a["instance"][2]}': a['instance'][3] for a in protein}
 
     def receptor_axis(axis, site=None):
@@ -223,7 +187,21 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
             finding('raw_site', exc.code, str(exc), evidence=axes['raw_site']['evidence'], decision='unsupported_use_another_method')
     else:
         skipped('raw_site', ['INTAKE_REFERENCE'])
-    dependencies = [f['code'] for f in findings if f['axis'] in ('ligand', 'reference', 'connectivity', 'complex') and f['status'] == 'BLOCKED']
+    def blocks_reference(item):
+        if item['status'] != 'BLOCKED':
+            return False
+        if item['axis'] in ('ligand', 'reference', 'complex'):
+            return True
+        if item['axis'] != 'connectivity':
+            return False
+        evidence = item['evidence']
+        if evidence['classification'] == 'reference_external':
+            return True
+        endpoints = evidence.get('endpoints')
+        return evidence['classification'] == 'unresolved_connectivity' and (
+            not endpoints or any(not ep.get('instance') or tuple(ep['instance']) == key for ep in endpoints))
+
+    dependencies = [f['code'] for f in findings if blocks_reference(f)]
     mapped = None
     if dependencies:
         skipped('map_reference', dependencies)

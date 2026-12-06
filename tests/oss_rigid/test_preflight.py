@@ -181,7 +181,7 @@ def test_no_blocker_is_advice_not_permission(tmp_path,monkeypatch):
     # other tests above execute the real parser/diagnosis/mapping contracts.
     pdb = tmp_path/'x.pdb'; sdf = tmp_path/'x.sdf'
     pdb.write_bytes(b'END\n'); sdf.write_bytes(b'placeholder')
-    monkeypatch.setattr(pf,'_scan',lambda *a: ([],[],[]))
+    monkeypatch.setattr(pf,'scan_model',lambda *a: ([],[],[]))
     # A missing reference is NOT zero blockers, even with no chemistry issues.
     monkeypatch.setattr(pf,'inspect_ligand',lambda *a: (_ for _ in ()).throw(PreparationError('LIGAND_PARSE','test refusal')))
     report = preflight(pdb,model=1,chains=['A'],reference={'chain':'A','number':'5','insertion':'','name':'LIG'},authority_sdf=sdf)
@@ -193,3 +193,19 @@ def test_no_blocker_is_advice_not_permission(tmp_path,monkeypatch):
 @pytest.mark.parametrize('changes',[{'model':True},{'padding':5.9},{'padding':float('nan')},{'chains':['A','A']},{'reference_altloc':'AB'}])
 def test_minimal_schema_rejects_ambiguous_input(changes):
     with pytest.raises(PreparationError): preflight(**dict(arguments('BRD4'),**changes))
+
+
+def test_unlinked_other_chain_halide_blocks_ion_treatment_only(tmp_path):
+    from test_connectivity import atom
+
+    args = arguments('BRD4')
+    source = Path(args['complex_pdb']).read_bytes()
+    halide = atom(99980, 'I', 'IOD', 'B', 999, (100., 100., 100.), 'I', het=True)
+    path = tmp_path/'external-ion.pdb'
+    path.write_bytes(source + halide.encode())
+    report = preflight(**dict(args, complex_pdb=path))
+    ion, = [f for f in findings(report, 'components', 'INTAKE_COMPONENT')
+            if f['evidence']['instance'] == ['B', '999', '', 'IOD']]
+    assert ion['status'] == 'BLOCKED'
+    assert ion['evidence']['classification'] == 'monovalent_ion'
+    assert report['axes']['map_reference']['status'] == 'PASS'

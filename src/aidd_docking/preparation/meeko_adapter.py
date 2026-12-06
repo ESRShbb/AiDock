@@ -240,6 +240,8 @@ class MeekoReceptorAdapter:
         mapping,_ = receptor_mapping(record, text, effective)
         if record.unobserved_model is not None:check_model_input(Path(input_path).read_bytes(),record)
         preservation=adapter_model_evidence(record,mapping)
+        from ._meeko_disulfides import disulfide_evidence
+        disulfides = disulfide_evidence(record, text, metadata.read_bytes()) if record.disulfides else None
         return text, effective, {'adapter':self.identity, 'meeko_version':version,
                                 'charge_model':'gasteiger', 'compute_charges':True,
                                 'templates':effective,
@@ -248,4 +250,5 @@ class MeekoReceptorAdapter:
                                 'transformations':['add_missing_hydrogens','compute_gasteiger_partial_charges','merge_nonpolar_h_for_pdbqt'],
                                 'module':'meeko.cli.mk_prepare_receptor',
                                 'argv_flags':receptor_argv(Path(input_path.name),Path(prefix.name),record.templates)[3:],
-                                **({'unobserved_model_preservation':preservation} if preservation is not None else {})}
+                                **({'unobserved_model_preservation':preservation} if preservation is not None else {}),
+                                **({'disulfides':disulfides} if disulfides is not None else {})}

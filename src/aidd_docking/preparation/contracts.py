@@ -75,6 +75,7 @@ class PreparationRequest:
     receptor_plan: dict | None = None
     site_intent: dict | None = None
     original_complex: ArtifactRef | None = None
+    connectivity_selection: dict | None = None
 
     def __post_init__(self):
         for value in (self.case_id, self.job_id, self.ligand_state_id):
@@ -105,8 +106,15 @@ class PreparationRequest:
             object.__setattr__(self,'site_intent',json.loads(json.dumps(json_value(self.site_intent))))
 
         projected = self.site_intent is not None and 'projection' in self.site_intent.get('preparation', {})
-        if projected != isinstance(self.original_complex, ArtifactRef) or (self.original_complex is not None and not projected):
+        connected = self.connectivity_selection is not None
+        if connected:
+            if type(self.connectivity_selection) is not dict or projected or self.site_intent is None:
+                raise PreparationError('CONNECTIVITY_SOURCE', 'Connectivity selection requires its site intent and original complex.')
+            object.__setattr__(self, 'connectivity_selection', json_value(self.connectivity_selection))
+        if (projected or connected) != isinstance(self.original_complex, ArtifactRef):
             raise PreparationError('PROJECTION_SOURCE', 'Projection and original-complex ArtifactRef must be supplied together')
+        if connected and self.original_complex.kind != 'original_complex':
+            raise PreparationError('CONNECTIVITY_SOURCE', 'Use the bound original complex artifact role.')
         if projected and (self.receptor_plan is None or self.original_complex.kind != 'original_complex'):
             raise PreparationError('PROJECTION_SOURCE', 'Projection requires its site-bound atom plan and original-complex role')
 
@@ -125,6 +133,8 @@ class PreparationRequest:
             payload['site_intent']=self.site_intent
         if self.original_complex is not None:
             payload['original_complex']=self.original_complex.to_dict()
+        if self.connectivity_selection is not None:
+            payload['connectivity_selection'] = self.connectivity_selection
         return json_value(payload)
 
     @property

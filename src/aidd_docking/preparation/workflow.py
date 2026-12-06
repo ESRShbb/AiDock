@@ -27,6 +27,7 @@ from .receptor import inspect_receptor
 from .meeko_adapter import ligand_mapping, receptor_mapping, receptor_name_swaps
 from .repair import validate_repair_plan, execute_repair, validate_repair
 from .projection import Projection, projection_report
+from ._meeko_disulfides import NATIVE_ARTIFACT, check_disulfide_evidence
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,7 @@ def publish_no_replace(source: Path, destination: Path):
 def _request_from_snapshot(payload):
     """Validate the local request shape without parsing/preparing molecules."""
     fields=set(PreparationRequest.__dataclass_fields__)
-    if (type(payload) is not dict or not fields-{'receptor_plan','site_intent','original_complex'} <= set(payload)
+    if (type(payload) is not dict or not fields-{'receptor_plan','site_intent','original_complex','connectivity_selection'} <= set(payload)
         or not set(payload) <= fields):
         raise PreparationError('MANIFEST_INVALID', 'Manifest request fields are incomplete or unexpected')
     values = dict(payload)
@@ -240,6 +241,7 @@ class _ReceptorInputs:
     intent: dict | None
     decisions: dict | None = None
     projection: Projection | None = None
+    connectivity_selection: dict | None = None
 
 
 def _receptor_inputs(request, data, original=None):
@@ -251,7 +253,16 @@ def _receptor_inputs(request, data, original=None):
     projection = None
     mode = intent['preparation']['mode']
     expansion = intent.get('state_expansion')
-    if request.original_complex is not None:
+    selection = None
+    if request.connectivity_selection is not None:
+        from .intake import select_complex
+        if original is None or len(original) != request.original_complex.size_bytes or sha256_bytes(original) != request.original_complex.sha256:
+            raise PreparationError('CONNECTIVITY_SOURCE', 'Original complex does not match the bound bytes.')
+        selected, _, _, _, selection = select_complex(original, request.connectivity_selection)
+        if selected != data or 'scoring_selection' not in selection:
+            raise PreparationError('CONNECTIVITY_SOURCE', 'Original complex and selectors do not reproduce the retained disulfide selection.')
+        result = plan_pocket_preparation(data, intent, state)
+    elif request.original_complex is not None:
         ref = request.original_complex
         if original is None or len(original) != ref.size_bytes or sha256_bytes(original) != ref.sha256:
             raise PreparationError('PROJECTION_SOURCE', 'Original complex copy disagrees with its request reference')
@@ -279,7 +290,7 @@ def _receptor_inputs(request, data, original=None):
             raise PreparationError('SITE_PREPARATION_UNSUPPORTED','Site-first preparation supports existing atom-only v1 plans, not loop generation')
         if request.receptor_plan.get('site')!=site_context(data,intent).to_dict():
             raise PreparationError('SITE_PREPARATION_CHANGED','Repair plan must use the same source-bound site context')
-    return _ReceptorInputs(data, state, intent, result, projection)
+    return _ReceptorInputs(data, state, intent, result, projection, selection)
 
 
 def _projection_summary(report, map_sha256):
@@ -335,7 +346,11 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
                     receptor_model_worker='receptor_model_worker.json',receptor_model_stdout='receptor_model_stdout.bin',
                     receptor_model_stderr='receptor_model_stderr.bin',receptor_model_qc='receptor_model_qc.json')
         if request.original_complex is not None:
-            filenames.update(original_complex_pdb='complex_original.pdb', receptor_projection_map='receptor_projection_map.json')
+            filenames['original_complex_pdb'] = 'complex_original.pdb'
+            if request.connectivity_selection is None:
+                filenames['receptor_projection_map'] = 'receptor_projection_map.json'
+            elif 'receptor_projection_map' in by_kind or 'receptor_projection' in manifest:
+                raise PreparationError('CONNECTIVITY_SOURCE', 'Disulfide selection does not authorize a scoring projection.')
         elif {'original_complex_pdb', 'receptor_projection_map'} & by_kind.keys() or 'receptor_projection' in manifest:
             raise PreparationError('PROJECTION_SOURCE', 'Projection artifacts require an explicitly bound request')
         if not set(filenames).issubset(by_kind) or forbidden_kind in by_kind:
@@ -363,6 +378,8 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
         if manifest.get('source_digests') != sources:
             raise PreparationError('PAIR_SOURCE_MISMATCH', 'Manifest source_digests differ from raw/request/state bytes')
         treatment = _receptor_inputs(request, data['receptor_source_pdb'], data.get('original_complex_pdb'))
+        if manifest.get('connectivity_selection') != treatment.connectivity_selection:
+            raise PreparationError('CONNECTIVITY_SOURCE', 'Original-complex connectivity receipt differs from replay.')
         retained_record = _diagnose_retained_sources(request, data['receptor_source_pdb'], data[raw_kind], treatment)
         if 'ligand_ring_conformation' in manifest:
             from .rings import check_retained_ring_metadata
@@ -413,6 +430,10 @@ def read_checked_manifest(pair, root, *, site_handoff=None, expected_job=None):
         else:
             record=retained_record
         checked_map,_=receptor_mapping(record,data['receptor_pdbqt'].decode('utf-8'),record.templates)
+        graph = check_disulfide_evidence(record, data['receptor_pdbqt'].decode('utf-8'), data.get(NATIVE_ARTIFACT),
+                                         manifest.get('adapters', {}).get('receptor', {}).get('disulfides'))
+        if graph != manifest.get('receptor_disulfides'):
+            raise PreparationError('RECEPTOR_DISULFIDE_EVIDENCE', 'Manifest disulfide receipt differs from native readback.')
         if manifest.get('unobserved_model')!=_unobserved_evidence(request,record,checked_map):
             raise PreparationError('PAIR_UNOBSERVED_MODEL','Retained profile/occupancy/model geometry/mapping uncertainty metadata changed')
         _check_adapter_unobserved(record,checked_map,manifest.get('adapters',{}).get('receptor',{}))
@@ -697,6 +718,10 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
                 raise PreparationError('RECEPTOR_MAP_INVALID','Adapter swap record contradicts coordinate correspondence',blocked=False)
             adapter_records['receptor']['equivalent_name_swaps']=swaps
         _write_new(attempt/'receptor.pdbqt', receptor_text.encode('utf-8'))
+        graph_path = attempt/'native_receptor.json'
+        graph = check_disulfide_evidence(receptor_record, receptor_text,
+            graph_path.read_bytes() if receptor_record.disulfides and graph_path.is_file() and not graph_path.is_symlink() else None,
+            adapter_records['receptor'].get('disulfides'))
         receptor_status='completed'
         stage='postcheck'
         # Independent re-reads detect adapter changes, not just the returned values.
@@ -723,6 +748,8 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
         names={'ligand_authoritative.sdf':'ligand_authoritative','ligand.pdbqt':'ligand_pdbqt','receptor.pdbqt':'receptor_pdbqt',
                'atom_mapping.json':'atom_mapping'}
         projection_summary = None
+        if treatment.connectivity_selection is not None:
+            names['complex_original.pdb'] = 'original_complex_pdb'
         if repair_report is not None:
             # Revalidate after other adapters have run: no intermediate mutation.
             checked_derived = (attempt/'receptor_derived.pdb').read_bytes()
@@ -792,6 +819,11 @@ def prepare(request, *, root, authorization=None, adapters: PreparationAdapters 
             manifest['receptor_treatment']=repair_report['disposition']
             manifest['warnings']+=['Reviewed receptor issues/terminal treatment retained in receptor_repair_report.json.']
             manifest['warnings']+=repair_report.get('warnings',[]) if request.receptor_plan.get('schema_id')=='aidd-receptor-model-plan-v2' else []
+        if treatment.connectivity_selection is not None:
+            manifest['connectivity_selection'] = treatment.connectivity_selection
+        if graph is not None:
+            manifest['receptor_disulfides'] = graph
+            manifest['warnings'].append(graph['note'])
         if projection_summary is not None:
             manifest['receptor_projection'] = projection_summary
             manifest['warnings'].append(projection_summary['note'])

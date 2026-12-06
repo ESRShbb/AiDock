@@ -162,6 +162,8 @@ def _resolve(p, path, raw, *, _generated=None, _intake=None, _originals=(), _com
             check_option(repair['projection'])
             if _intake is None or 'occupancy_profile' in repair:
                 raise EntryError('ENTRY_CONFIG_INVALID','Projection requires original-complex intake and observed-only occupancy')
+            if 'scoring_selection' in _intake['selection']:
+                raise EntryError('PROJECTION_COMPONENT', 'Terminal stub projection requires a separate source without disulfide records.')
         if 'occupancy_profile' in repair:
             from aidd_docking.preparation.occupancy import checked_profile
             if checked_profile(repair['occupancy_profile']) is None:
