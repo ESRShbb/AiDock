@@ -55,7 +55,7 @@ def main(argv=None):
     except Exception as exc:
         report = {"status":"blocked" if getattr(exc,"blocked",True) else "failed",
                   "code":getattr(exc,"code","ENTRY_FAILED"),"stage":getattr(exc,"stage","entry"),"message":str(exc)}
-        if isinstance(exc,EntryError) or args.command=="check-vina":
+        if isinstance(exc,EntryError) or args.command=="check-vina" or hasattr(exc, "evidence"):
             report["evidence"] = getattr(exc,"evidence",{})
         sys.stderr.write(encode(report).decode())
         return 2 if report["status"]=="blocked" else 1

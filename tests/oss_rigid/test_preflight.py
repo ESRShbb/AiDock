@@ -181,7 +181,7 @@ def test_no_blocker_is_advice_not_permission(tmp_path,monkeypatch):
     # other tests above execute the real parser/diagnosis/mapping contracts.
     pdb = tmp_path/'x.pdb'; sdf = tmp_path/'x.sdf'
     pdb.write_bytes(b'END\n'); sdf.write_bytes(b'placeholder')
-    monkeypatch.setattr(pf,'_scan',lambda *a: ([],[],[]))
+    monkeypatch.setattr(pf,'scan_model',lambda *a: ([],[],[]))
     # A missing reference is NOT zero blockers, even with no chemistry issues.
     monkeypatch.setattr(pf,'inspect_ligand',lambda *a: (_ for _ in ()).throw(PreparationError('LIGAND_PARSE','test refusal')))
     report = preflight(pdb,model=1,chains=['A'],reference={'chain':'A','number':'5','insertion':'','name':'LIG'},authority_sdf=sdf)

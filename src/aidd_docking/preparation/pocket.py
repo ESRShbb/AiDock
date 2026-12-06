@@ -247,13 +247,18 @@ def _plan_atom_preparation(data, intent, state):
             decision.update(disposition='repair',altloc=label)
         elif code in ('nonstandard_chemistry','chemical_records','extra_atoms'):
             action='supply_supported_chemistry_and_connectivity'
-            reason='Distance cannot remove cofactor/covalent/state obligations; supply supported component/connectivity treatment without deleting it'
+            if code == 'chemical_records':
+                first = issue['evidence']['findings'][0]
+                reason = first['reason'] + ' ' + first['next_action']
+            else:
+                reason='Supply supported component and residue chemistry with explicit connectivity.'
         rows.append({'issue_id':issue['issue_id'],'code':code,'residues':issue['residues'],
             'location':location,'observed_flank_or_residue_location':_location(issue['distance']),
             'distance':issue['distance'],'evidence':issue['evidence'],'action':action,'reason':reason})
         decisions[issue['issue_id']]=decision
         if code in ('nonstandard_chemistry','chemical_records','extra_atoms','connection_unknown'):
-            block('REPAIR_UNSUPPORTED',code+': '+reason+'; residues '+str(issue['residues']))
+            block('REPAIR_UNSUPPORTED', reason if code == 'chemical_records' else
+                  code+': '+reason+'; residues '+str(issue['residues']))
     plan=None
     if policy['mode']=='pocket_aware' and not blockers:
         target={k:v for k,v in state.items() if k!='source_sha256'}

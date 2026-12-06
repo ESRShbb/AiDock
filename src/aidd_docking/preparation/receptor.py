@@ -6,6 +6,9 @@ import math
 import re
 from .contracts import PreparationError, digest, json_value
 from aidd_docking.core.digests import sha256_bytes
+from .connectivity import (
+    DISULFIDE_MIN_ANGSTROM, DISULFIDE_MAX_ANGSTROM, receptor_connectivity, require_pairs,
+)
 
 SIDECHAINS = {
  'ALA':'CB', 'ARG':'CB CG CD NE CZ NH1 NH2', 'ASN':'CB CG OD1 ND2',
@@ -16,10 +19,6 @@ SIDECHAINS = {
  'SER':'CB OG', 'THR':'CB OG1 CG2', 'TRP':'CB CG CD1 CD2 NE1 CE2 CE3 CZ2 CZ3 CH2',
  'TYR':'CB CG CD1 CD2 CE1 CE2 CZ OH', 'VAL':'CB CG1 CG2',
 }
-# Provisional contradiction guard, not a bond-validation criterion. See README.
-DISULFIDE_MIN_ANGSTROM = 1.5
-DISULFIDE_MAX_ANGSTROM = 2.5
-
 VARIANTS = {'HIS': {'HID', 'HIE', 'HIP'}, 'CYS': {'CYS', 'CYX'}, 'ASP': {'ASP', 'ASH'},
             'GLU': {'GLU', 'GLH'}, 'LYS': {'LYS', 'LYN'}}
 
@@ -136,6 +135,7 @@ class ReceptorRecord:
     chains: tuple[str, ...]
     segments: tuple[tuple[str, ...], ...] = ()
     unobserved_model: dict | None = None
+    disulfides: tuple[tuple[str, str], ...] = ()
 
 
 def inspect_receptor(data: bytes, state: dict, *, _reviewed_topology=None, _accepted_occupancy=False, _unobserved_occupancy_profile=None) -> ReceptorRecord:
@@ -157,7 +157,7 @@ def inspect_receptor(data: bytes, state: dict, *, _reviewed_topology=None, _acce
         lines = data.decode('ascii').splitlines()
         if sum(line.startswith('MODEL ') for line in lines) > 1:
             refuse('RECEPTOR_MODEL', 'Supply exactly one already-selected model')
-        if any(line.startswith(('HETATM', 'LINK  ', 'CONECT')) for line in lines):
+        if any(line.startswith('HETATM') for line in lines):
             refuse('RECEPTOR_COMPONENT', 'Heterogens/covalent-link records require reviewed supported input; nothing is deleted')
         models=[i for i,line in enumerate(lines) if line.startswith('MODEL ')]
         ends=[i for i,line in enumerate(lines) if line.startswith('ENDMDL')]
@@ -245,6 +245,29 @@ def inspect_receptor(data: bytes, state: dict, *, _reviewed_topology=None, _acce
                 paired.add(resid)
         if {r for r,t in templates.items() if t.endswith('CYX')} != paired:
             refuse('RECEPTOR_DISULFIDE', 'Unresolved CYX/disulfide state')
+        connectivity = receptor_connectivity(lines, chains)
+        if connectivity['stops']:
+            first = connectivity['stops'][0]
+            refuse('RECEPTOR_COMPONENT', first['reason'] + ' ' + first['next_action'])
+        require_pairs(connectivity, state['disulfides'], stage='receptor')
+        if paired:
+            from .repair import RepairPolicy
+            policy = RepairPolicy()
+            coordinates = {(f'{a.key[0]}:{a.key[1]}{a.key[2]}', a.key[3]): a.xyz for a in atoms}
+            for group in groups:
+                for first, second in zip(group, group[1:]):
+                    length = math.dist(coordinates[first, 'C'], coordinates[second, 'N'])
+                    if not policy.peptide_CN_min_angstrom <= length <= policy.peptide_CN_max_angstrom:
+                        refuse('RECEPTOR_DISULFIDE_PEPTIDE', f'{first} C / {second} N distance {length:.3f} Å violates reviewed peptide continuity')
+            for line in lines:
+                if not line.startswith('ATOM  ') or line[76:78].strip() not in ('H', 'D', 'T'):
+                    continue
+                name = line[12:16].strip()
+                resid = f'{line[21]}:{line[22:27].strip()}'
+                if resid in paired:
+                    xyz = tuple(float(line[a:b]) for a,b in ((30,38),(38,46),(46,54)))
+                    if name.lstrip('123').startswith(('HG', 'DG', 'TG')) or math.dist(xyz, coordinates[resid, 'SG']) < 1.55:
+                        refuse('RECEPTOR_DISULFIDE_HYDROGEN', f'{resid} SG has a conflicting source hydrogen {name}')
         # Close unpaired sulfurs require review; never infer a disulfide state.
         sulfurs = [(f'{a.key[0]}:{a.key[1]}{a.key[2]}', a.xyz) for a in atoms if a.key[3]=='SG']
         declared_pairs = {frozenset(p) for p in state['disulfides']}
@@ -260,8 +283,9 @@ def inspect_receptor(data: bytes, state: dict, *, _reviewed_topology=None, _acce
                 if sum((a-b)**2 for a,b in zip(xyz,other)) <= DISULFIDE_MAX_ANGSTROM**2 and frozenset((r,s)) not in declared_pairs:
                     refuse('RECEPTOR_DISULFIDE', 'Close sulfurs lack an explicit disulfide declaration')
         return ReceptorRecord(tuple(atoms), dict(templates), tuple(chains),
-                              tuple(tuple(ids) for ids in groups) if _reviewed_topology is not None else (),
-                              unobserved_inventory(data,profile))
+                              tuple(tuple(ids) for ids in groups) if _reviewed_topology is not None or paired else (),
+                              unobserved_inventory(data,profile),
+                              tuple(sorted(tuple(sorted(p)) for p in declared_pairs)))
     except PreparationError:
         raise
     except (ValueError, TypeError, KeyError, UnicodeError) as exc:

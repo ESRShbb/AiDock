@@ -110,13 +110,19 @@ def test_other_masks_refuse_and_legacy_is_unchanged(mask):
     (None, dict(OPTION, residue='A:167'), 'PROJECTION_BOUNDARY'),
     (lambda rows: [r for r in rows if not (r.startswith('ATOM') and r[21:27]=='A 167 ' and r[12:16].strip()=='OE2')],
      OPTION, 'PROJECTION_ENDPOINT'),
-    (lambda rows: rows + ['LINK                                      OTHER CHAIN\n'], OPTION, 'PROJECTION_COMPONENT'),
+    (lambda rows: rows + ['LINK                                      OTHER CHAIN\n'], OPTION, 'INTAKE_CONNECTIVITY'),
     (lambda rows: rows + [next(r for r in rows if r.startswith('ATOM') and r[21:27]=='A 168 ')[:6] +
                          ' 9999' + next(r for r in rows if r.startswith('ATOM') and r[21:27]=='A 168 ')[11:21] +
                          'B' + next(r for r in rows if r.startswith('ATOM') and r[21:27]=='A 168 ')[22:]], OPTION, 'PROJECTION_INTERFACE'),
 ])
 def test_ineligible_original_context(change, option, code):
     original = derivative(change=change)
+    if code == 'INTAKE_CONNECTIVITY':
+        with pytest.raises(PreparationError) as caught:
+            compiled(original, option=option)
+        assert caught.value.code == code
+        assert caught.value.evidence['stops'][0]['classification'] == 'unresolved_connectivity'
+        return
     data, intent, state = compiled(original, option=option)
     result = plan_pocket_preparation(data, intent, state, original=original)
     assert result['blockers'][0]['code'] == code
@@ -258,7 +264,8 @@ def introduce_cross_component_bond(rows):
 def test_review_does_not_override_metal_or_external_bonds(change):
     source = derivative(keep_components=True, change=change)
     selector, option = component_options()
-    data, intent, state = compiled(source, selector=selector, option=option)
-    result = plan_pocket_preparation(data, intent, state, original=source)
-    assert result['blockers'][0]['code'] == 'PROJECTION_COMPONENT'
-    assert result['repair_plan'] is None
+    with pytest.raises(PreparationError) as caught:
+        compiled(source, selector=selector, option=option)
+    assert caught.value.code == 'INTAKE_CONNECTIVITY'
+    expected = 'ion_coordination' if change is introduce_metal else 'unknown_or_covalent'
+    assert caught.value.evidence['stops'][0]['classification'] == expected

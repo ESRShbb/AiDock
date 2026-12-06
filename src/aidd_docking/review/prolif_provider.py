@@ -81,7 +81,16 @@ def receptor_topology(Chem, atoms, residues, manifest, templates):
         used.update(((a,label_a),(b,label_b)))
     for segment in segments:
         for a,b in zip(segment,segment[1:]):link(a,'C-term',b,'N-term')
-    for pair in manifest.get('request',{}).get('receptor_state',{}).get('disulfides',[]):
+    pairs = manifest.get('request', {}).get('receptor_state', {}).get('disulfides', [])
+    native = manifest.get('receptor_disulfides')
+    if native is not None:
+        try:
+            native_pairs = [sorted(e['residue'] for e in p['endpoints']) for p in native['pairs']]
+            if sorted(native_pairs) != sorted(sorted(p) for p in pairs):
+                raise ValueError('Native disulfide receipt differs from declared pairs')
+        except (KeyError, TypeError, ValueError) as exc:
+            raise TopologyUnavailable(str(exc)) from exc
+    for pair in pairs:
         if not isinstance(pair,(list,tuple)) or len(pair)!=2:raise TopologyUnavailable('Unsupported explicit disulfide record')
         link(pair[0],'disulfide',pair[1],'disulfide')
     # The stock resource calls its SG label "disulfide" or "dissulfide" by version.

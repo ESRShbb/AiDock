@@ -201,7 +201,7 @@ def _publish(destination,files,provenance):
                                   "delivery_status":"failed","partial_directory_may_exist":directory_created}) from exc
 
 
-def _readme(case_id,job_id,status,count,limitations,*,failure=None,receptor_warnings=(),projection_note=None):
+def _readme(case_id,job_id,status,count,limitations,*,failure=None,receptor_warnings=(),projection_note=None,disulfide_note=None):
     text=(f"# 对接结果交付包：{case_id} / {job_id}\n\n"
           f"交付状态：`{status}`。保留构象数：{count}。以 provenance.json 为完整交付标记。\n\n"
           "num_modes 是最多请求的构象数，不保证全部生成。能量窗口（energy_range）、不同构象筛选和搜索结果可能使实际数量更少。"
@@ -217,6 +217,8 @@ def _readme(case_id,job_id,status,count,limitations,*,failure=None,receptor_warn
           "本包不构成药化审查、姿态正确性或方法验证。原始耗时缺失时保留 UNKNOWN。\n")
     if projection_note:
         text+="\n**评分受体的末端处理**\n\n"+projection_note+"\n"
+    if disulfide_note:
+        text+="\n**受体二硫键**\n\n"+disulfide_note+"\n"
     if receptor_warnings:
         text+="\n**未观测受体模型：口袋几何存在不确定性。**\n"+"".join("\n- "+item+"\n" for item in receptor_warnings)
     if limitations:
@@ -331,8 +333,16 @@ def deliver_results(pair, *, preparation_root, run_root, execution, expected_job
     if projection is not None:
         provenance["receptor_projection"] = projection
         projection_note = projection["note"]
-    if unobserved is not None or projection_note is not None:
-        provenance["warnings"] = receptor_warnings + ([projection_note] if projection_note else [])
+    disulfides = manifest.get("receptor_disulfides")
+    disulfide_note = None
+    if disulfides is not None:
+        provenance["receptor_disulfides"] = disulfides
+        pairs = ['–'.join(endpoint['residue'] + ' SG' for endpoint in pair['endpoints'])
+                 for pair in disulfides['pairs']]
+        disulfide_note = disulfides['note'] + ' ' + ', '.join(pairs) + '.'
+    notes = [note for note in (projection_note, disulfide_note) if note is not None]
+    if unobserved is not None or notes:
+        provenance["warnings"] = receptor_warnings + notes
     reports,molecules,failures=[],[],[]
     try:
         native=validate_vina_output(data["poses"],data["ligand_pdbqt"],expected_job)
@@ -407,7 +417,7 @@ def deliver_results(pair, *, preparation_root, run_root, execution, expected_job
         qc={"schema_id":"aidd-result-qc-v1","delivery_status":status,"pose_count":len(reports),"poses":reports,"summary":summaries,
             "all_input_poses_retained":len(reports)==native["pose_count"],"scope":provenance["claim_boundary"]}
         files={"poses.pdbqt":data["poses"],"poses.sdf":_sdf(molecules),"scores.csv":_scores(reports),
-               "qc.json":_json(qc),"failures.json":_json(failures),"README.md":_readme(pair.case_id,pair.job_id,status,len(reports),limitations,receptor_warnings=receptor_warnings,projection_note=projection_note)}
+               "qc.json":_json(qc),"failures.json":_json(failures),"README.md":_readme(pair.case_id,pair.job_id,status,len(reports),limitations,receptor_warnings=receptor_warnings,projection_note=projection_note,disulfide_note=disulfide_note)}
         if files["poses.sdf"].count(b"$$$$")!=native["pose_count"]:
             raise ResultDeliveryError("RESULT_SERIALIZATION_FAILED","SDF count differs from raw pose count",stage="writing")
         _recheck(snapshots)
@@ -431,5 +441,5 @@ def deliver_results(pair, *, preparation_root, run_root, execution, expected_job
         _recheck(snapshots)
         _publish(destination,{"poses.pdbqt":data["poses"],"qc.json":_json(evidence),
                              "failures.json":_json([*failures,failure]),
-                             "README.md":_readme(pair.case_id,pair.job_id,"failed",len(reports),limitations,failure=str(exc),receptor_warnings=receptor_warnings,projection_note=projection_note)},provenance)
+                             "README.md":_readme(pair.case_id,pair.job_id,"failed",len(reports),limitations,failure=str(exc),receptor_warnings=receptor_warnings,projection_note=projection_note,disulfide_note=disulfide_note)},provenance)
         raise ResultDeliveryError(code,str(exc),stage=stage,evidence=evidence) from exc

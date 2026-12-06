@@ -17,7 +17,8 @@ selection = "complex_protein"
 [receptor.state]
 source_sha256 = "" # User declaration binds original complex; existing intake binds selection later.
 chains = []
-disulfides = [] # Unfilled: do not interpret this as examined absence.
+disulfides = [] # Fill each verified SG pair with exact condensed residue IDs, for example ["X:10", "X:15"].
+# Declare CYX for both residues in the template overrides. Keep a verified empty list when none are present.
 ionization_confirmed = false
 
 [receptor.state.termini] # Add each actual chain table with explicitly reviewed n/c values.

@@ -18,6 +18,7 @@ from aidd_docking.core.digests import sha256_bytes
 from .contracts import PreparationError, digest, json_value
 from ._keys import residue_key
 from .receptor import SIDECHAINS, VARIANTS, inspect_receptor
+from .connectivity import receptor_connectivity, require_pairs, disulfide_pairs
 from .occupancy import checked_profile, UNOBSERVED_PROFILE
 
 
@@ -311,14 +312,17 @@ def diagnose_receptor(data: bytes, *, site: SiteContext | None = None, policy: R
                         'selected_altlocs':{r:choices[r] for r in (first,second) if r in choices}}
                 add(code,[first,second],evidence,'accept_unrepaired' if code=='numbering_only_gap' else 'review')
         add('termini',[ids[0],ids[-1]],{'chain':chain,'requires':'explicit charged endpoints; no inferred pH','missing_terminal_records':[r for r in missing_residues if r['chain']==chain and (r['number']<residues[ids[0]]['number'] or r['number']>residues[ids[-1]]['number'])]})
-    if any(r.startswith(('LINK  ','CONECT','MODRES')) for r in records):
-        add('chemical_records',list(residues),{'records':[r for r in records if r.startswith(('LINK  ','CONECT','MODRES'))]})
+    connectivity = receptor_connectivity(lines, chains)
+    if connectivity['stops']:
+        add('chemical_records', list(residues), {'records': records, 'findings': connectivity['stops']})
     for resid,residue in residues.items():
         if residue['name'] in ('HIS','CYS','ASP','GLU','LYS'):
             add('ionization',[resid],{'residue_name':residue['name'],'requires':'explicit reviewed template; not selected by diagnosis'})
     result={'schema_id':'aidd-receptor-diagnosis-v1','source_sha256':sha256_bytes(data),
             'site':site.to_dict() if site is not None else None,'policy':asdict(policy),'issues':issues,
             'residue_order':list(residues),'chains':chains,'records':records}
+    if disulfide_pairs(connectivity):
+        result['connectivity'] = connectivity
     result['self_digest']=digest(result)
     return result
 
@@ -418,6 +422,9 @@ def validate_repair_plan(data,plan,*,state=None):
             refuse('REPAIR_DECISION','Disposition and explicit rationale required')
         if disposition=='block':refuse('REPAIR_REVIEW','Plan retains a blocked issue')
         if code in ('nonstandard_chemistry','chemical_records','extra_atoms','connection_unknown'):
+            if code == 'chemical_records':
+                first = issue['evidence']['findings'][0]
+                refuse('REPAIR_UNSUPPORTED', first['reason'] + ' ' + first['next_action'])
             refuse('REPAIR_UNSUPPORTED',f'{code} needs specialist treatment')
         if disposition not in _ISSUE_DISPOSITIONS.get(code, set()):
             refuse('REPAIR_DISPOSITION',f'{code} does not support {disposition}')
@@ -485,6 +492,8 @@ def validate_repair_plan(data,plan,*,state=None):
         paired.update(pair)
     if paired!={r for r,t in target['templates'].items() if t.endswith('CYX')}:
         refuse('REPAIR_STATE','Every CYX must belong to an explicit observed disulfide')
+    if 'connectivity' in diagnosis:
+        require_pairs(diagnosis['connectivity'], target['disulfides'], stage='receptor_repair')
     pairs={frozenset(x) for x in target['disulfides']}
     if any(math.dist(x,y)<=2.5 and frozenset((a,b)) not in pairs for i,(a,x) in enumerate(sg.items()) for b,y in list(sg.items())[i+1:]):
         refuse('REPAIR_STATE','Close SG atoms require explicit state review')
@@ -753,6 +762,8 @@ def validate_repair(data,derived,plan,*,tool_settings=None):
         report['unobserved_model']=record.unobserved_model
         if record.unobserved_model['zero_occupancy_record_count']:
             report['warnings'].append('Retained zero-occupancy coordinates are unobserved model positions, not experimentally observed/resolved geometry; PDBQT cannot encode occupancy.')
+    if 'connectivity' in diagnosis:
+        report['source_disulfides'] = disulfide_pairs(diagnosis['connectivity'])
     report['self_digest']=digest(report)
     return record,report
 
