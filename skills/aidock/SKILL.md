@@ -165,8 +165,15 @@ of the Meeko polymer bond, the scoring sulfur atom map and residue charge.
 Read the source selection receipt for exact omitted identities and reasons.
 Keep linked references, unresolved cysteine conformers, modified residues,
 glycan attachments and ion contacts blocked where their chemistry is unsupported.
-A large reference distance alone does not authorize removal. Generic component
-exclusions cannot authorize a glycan or metal scoring projection.
+A large reference distance alone does not authorize removal. Use generic
+component exclusions only for reviewed noncovalent cosolvents.
+Monatomic halides are ions. Halogen atoms within a multi-atom ligand remain
+part of that ligand. Cosolvent exclusions and chain selection cannot authorize
+ion omission. A reviewed dry omission policy for simple distal counterions
+is deferred pending host, symmetry, replay and post-pose clearance validation.
+Native retention of N-linked glycans in the pinned scoring model is unsupported.
+A dry glycan omission would be a separate scoring projection requiring validated
+component extent, retained ASN chemistry and site/interface/symmetry evidence.
 
 Use the compact worksheet's protocol, inputs, preflight_ref and decisions. Rows
 record exact target_id, category, observed_evidence, alternatives, choice,

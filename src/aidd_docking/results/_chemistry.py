@@ -52,6 +52,7 @@ def authoritative(data):
 def remarks(text):
     """Parse semantic remark pairs, retaining both index domains explicitly."""
     result = {"smiles": None, "smiles_idx": {}, "h_parent": {}, "index_map": {}}
+    empty_parent_record = False
     for line in text.splitlines():
         prefixes = (("REMARK SMILES IDX", "smiles_idx"), ("REMARK H PARENT", "h_parent"),
                     ("REMARK INDEX MAP", "index_map"))
@@ -60,7 +61,11 @@ def remarks(text):
             if not line.startswith(prefix):
                 continue
             values = list(map(int, line[len(prefix):].split()))
-            if not values or len(values) % 2:
+            if key == "h_parent":
+                if empty_parent_record or (not values and result[key]):
+                    raise ValueError("Empty Meeko H PARENT record conflicts with another parent record")
+                empty_parent_record = not values
+            if len(values) % 2 or (not values and key != "h_parent"):
                 raise ValueError("Malformed Meeko remark pair list")
             # H PARENT is parent-index -> serial and may repeat a parent.
             for index, serial in zip(values[::2], values[1::2]):
@@ -189,8 +194,9 @@ def _validate_smiles_remarks(mol, mapped, parsed):
 def check_pose_remarks(text, original):
     try:
         parsed = remarks(text)
+        empty_parent = any(line.strip() == "REMARK H PARENT" for line in text.splitlines())
         for key, value in parsed.items():
-            if value and value != original[key]:
+            if (value or (key == "h_parent" and empty_parent)) and value != original[key]:
                 raise ValueError("Pose Meeko remarks contradict checked original provenance")
     except (ValueError, TypeError) as exc:
         raise ResultDeliveryError("RESULT_ATOM_MAP_FAILED", str(exc), stage="mapping") from exc

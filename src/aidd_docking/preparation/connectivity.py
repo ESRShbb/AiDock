@@ -10,8 +10,45 @@ DISULFIDE_MIN_ANGSTROM = 1.5
 DISULFIDE_MAX_ANGSTROM = 2.5
 WATER = {'HOH', 'WAT', 'DOD'}
 GLYCANS = {'NAG', 'NDG', 'MAN', 'BMA', 'FUC', 'GAL', 'GLC', 'BGC', 'SIA'}
-MONOVALENT = {'Li', 'Na', 'K', 'Rb', 'Cs'}
-METALS = MONOVALENT | {'Mg', 'Ca', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Cd', 'Sr', 'Ba', 'Hg'}
+ALKALI_METALS = {'Li', 'Na', 'K', 'Rb', 'Cs'}
+HALIDES = {'F', 'Cl', 'Br', 'I'}
+MONOVALENT = ALKALI_METALS | HALIDES
+ION_COMPONENTS = frozenset({'monovalent_ion', 'metal_component', 'unresolved_ion_component'})
+METALS = ALKALI_METALS | {'Mg', 'Ca', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Cd', 'Sr', 'Ba', 'Hg'}
+
+
+def component_class(members):
+    """Classify an observed heterogen instance from its full atom inventory."""
+    if not members or any(not atom['line'].startswith('HETATM') for atom in members):
+        return 'other_component'
+    elements = {atom['element'] for atom in members}
+    sites = {(atom['name'], atom['element']) for atom in members}
+    alternates = {atom['altloc'] for atom in members}
+    one_atom = len(members) == 1 or (len(alternates) == len(members) and '' not in alternates)
+    if one_atom and len(sites) == 1 and elements <= MONOVALENT:
+        return 'monovalent_ion'
+    if elements & METALS:
+        return 'metal_component'
+    if elements <= HALIDES:
+        return 'unresolved_ion_component'
+    if members[0]['instance'][3] in WATER:
+        return 'water'
+    if members[0]['instance'][3] in GLYCANS:
+        return 'glycan_component'
+    return 'other_component'
+
+
+def heterogen_classes(atoms):
+    groups = defaultdict(list)
+    for atom in atoms:
+        if atom['line'].startswith('HETATM'):
+            groups[atom['instance']].append(atom)
+    return {instance: component_class(members) for instance, members in groups.items()}
+
+
+def _report(model, raw_records, bonds, stops, linked_components):
+    return {'model': model, 'raw_records': raw_records, 'bonds': bonds, 'stops': stops,
+            'linked_components': linked_components}
 
 
 def _endpoint(line, start, kind):
@@ -61,6 +98,7 @@ def _describe(endpoint):
 def classify_connectivity(lines, atoms, model, chains, *, reference=None, ref=()):
     """Return an ordered raw ledger, normalized bonds, and scoped stops."""
     by_serial = {a['serial']: a for a in atoms}
+    components = heterogen_classes(atoms)
     named = defaultdict(list)
     for atom in atoms:
         named[(atom['instance'], atom['name'])].append(atom)
@@ -134,7 +172,7 @@ def classify_connectivity(lines, atoms, model, chains, *, reference=None, ref=()
                     'Cannot resolve two distinct endpoints in the selected model.',
                     'Provide exact, unique atom identities with compatible model and alternate location.')
             else:
-                classification, reason, action = _classify_pair(resolved, symmetry, chains, reference, named)
+                classification, reason, action = _classify_pair(resolved, symmetry, chains, reference, named, components)
                 serials = tuple(sorted(a['serial'] for a in resolved))
                 if kind == 'CONECT' and classification == 'reference_internal' and set(serials) <= reference_ids:
                     reference_edges.add(serials)
@@ -166,12 +204,10 @@ def classify_connectivity(lines, atoms, model, chains, *, reference=None, ref=()
                     reason=' – '.join(map(_describe, bond['endpoints'])) + '. SG has multiple declared partners.',
                     next_action='Resolve the source sulfur partner before choosing CYX templates.'))
     bond_list = list(bonds.values())
-    components = _linked_components(bond_list, atoms)
-    return {'model': model, 'raw_records': ledger, 'bonds': bond_list, 'stops': stops,
-            'linked_components': components}, sorted(reference_edges)
+    return _report(model, ledger, bond_list, stops, _linked_components(bond_list, atoms)), sorted(reference_edges)
 
 
-def _classify_pair(atoms, symmetry, chains, reference, named):
+def _classify_pair(atoms, symmetry, chains, reference, named, components):
     instances = [a['instance'] for a in atoms]
     selected = [a['line'].startswith('ATOM  ') and a['instance'][0] in chains for a in atoms]
     same_image = all(s in ('', '1555') for s in symmetry)
@@ -196,11 +232,11 @@ def _classify_pair(atoms, symmetry, chains, reference, named):
             return ('n_glycan_link', 'Candidate ASN N-glycan attachment requires intact component review.',
                     'Use a supported glycan-aware method or supply a validated dry projection with '
                     'complete glycan extent, retained ASN chemistry and pocket/interface/symmetry evidence.')
-    metals = [a for a in atoms if a['element'] in METALS and a['line'].startswith('HETATM')]
-    if metals:
-        action = ('Preserve the coordinating ion and use a method supporting its site chemistry.'
-                  if any(a['element'] not in MONOVALENT for a in metals)
-                  else 'Review the complete coordination and site/interface/symmetry evidence before any validated dry projection.')
+    ion_classes = {components.get(atom['instance']) for atom in atoms if atom['line'].startswith('HETATM')}
+    if ion_classes & ION_COMPONENTS:
+        action = ('Preserve the metal component and use a method supporting its site chemistry.'
+                  if 'metal_component' in ion_classes
+                  else 'Preserve the ion and review its exact contacts, host interface and symmetry before considering ion-specific scoring.')
         return 'ion_coordination', 'Explicit ion contact; coordination and functional role require review.', action
     if all(a['instance'][3] in GLYCANS and a['line'].startswith('HETATM') for a in atoms) and instances[0] != instances[1]:
         return ('glycan_component_link', 'Inter-residue glycan edge defines the component extent.',
@@ -272,9 +308,9 @@ def selected_ssbond_records(report):
 def receptor_connectivity(lines, chains):
     """Use the common inventory and classifier for an already-selected receptor."""
     from .intake import scan_model
-    if not any(line.startswith(('SSBOND', 'LINK  ', 'CONECT', 'MODRES')) for line in lines):
-        return {'raw_records': [], 'bonds': [], 'stops': []}
     model = next((int(line[10:14]) for line in lines if line.startswith('MODEL ')), 1)
+    if not any(line.startswith(('SSBOND', 'LINK  ', 'CONECT', 'MODRES')) for line in lines):
+        return _report(model, [], [], [], [])
     data = ''.join(line.rstrip('\r\n') + '\n' for line in lines).encode('ascii')
     _, atoms, _ = scan_model(data, model)
     return classify_connectivity(lines, atoms, model, chains)[0]

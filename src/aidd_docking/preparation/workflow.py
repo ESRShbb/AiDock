@@ -256,7 +256,7 @@ def _receptor_inputs(request, data, original=None):
     selection = None
     if request.connectivity_selection is not None:
         from .intake import select_complex
-        if original is None or sha256_bytes(original) != request.original_complex.sha256:
+        if original is None or len(original) != request.original_complex.size_bytes or sha256_bytes(original) != request.original_complex.sha256:
             raise PreparationError('CONNECTIVITY_SOURCE', 'Original complex does not match the bound bytes.')
         selected, _, _, _, selection = select_complex(original, request.connectivity_selection)
         if selected != data or 'scoring_selection' not in selection:

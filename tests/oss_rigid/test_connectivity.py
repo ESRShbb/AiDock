@@ -148,3 +148,39 @@ def test_native_receipt_binds_scoring_and_reciprocal_graph(change):
         assert caught.value.code == 'RECEPTOR_DISULFIDE_EVIDENCE'
     else:
         assert check_disulfide_evidence(record, scoring, polymer, receipt) == receipt
+
+
+@pytest.mark.parametrize('element', ('F', 'Cl', 'Br', 'I'))
+@pytest.mark.parametrize('chain', ('A', 'B'))
+def test_monatomic_halides_cannot_be_omitted_by_cosolvent_or_chain_selection(element, chain):
+    from aidd_docking.preparation.connectivity import component_class
+    name = element.upper()
+    ion = atom(6, name, name, chain, 21, (50., 1., 2.), element, het=True)
+    source = ''.join([SG1, SG2, REF, ion]).encode()
+    _, parsed, _ = scan_model(source, 1)
+    assert component_class(parsed[-1:]) == 'monovalent_ion'
+    selector = dict(SELECTOR, exclude_residues=[dict(
+        instance=dict(chain=chain, number='21', insertion='', name=name), reason='reviewed cosolvent')])
+    for value in (SELECTOR, selector):
+        with pytest.raises(PreparationError, match='ion-specific scoring') as caught:
+            select_complex(source, value)
+        assert caught.value.code == 'INTAKE_COMPONENT'
+    report, _ = classify([SG1, ion, link(SG1, ion)])
+    assert report['stops'][0]['classification'] == 'ion_coordination'
+
+
+@pytest.mark.parametrize('element', ('F', 'Cl', 'Br', 'I'))
+def test_covalent_ligand_halogen_remains_in_ligand_graph(element):
+    from aidd_docking.preparation.connectivity import component_class
+    halogen = atom(4, element.upper(), 'REF', 'A', 20, (6.5, 0., 0.), element, het=True)
+    source = ''.join([SG1, SG2, REF, halogen, 'CONECT    3    4\n']).encode()
+    _, _, ref, edges, _ = select_complex(source, SELECTOR)
+    assert component_class(ref) == 'other_component'
+    assert edges == [(3, 4)]
+    assert {a['element'] for a in ref} == {'C', element}
+
+
+def test_empty_connectivity_report_has_same_shape_and_explicit_model():
+    from aidd_docking.preparation.connectivity import receptor_connectivity
+    rows = ['MODEL        2\n', SG1, SG2, 'ENDMDL\n']
+    assert receptor_connectivity(rows, ['A']) == classify(rows, model=2)[0]

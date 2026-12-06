@@ -193,3 +193,19 @@ def test_no_blocker_is_advice_not_permission(tmp_path,monkeypatch):
 @pytest.mark.parametrize('changes',[{'model':True},{'padding':5.9},{'padding':float('nan')},{'chains':['A','A']},{'reference_altloc':'AB'}])
 def test_minimal_schema_rejects_ambiguous_input(changes):
     with pytest.raises(PreparationError): preflight(**dict(arguments('BRD4'),**changes))
+
+
+def test_unlinked_other_chain_halide_blocks_ion_treatment_only(tmp_path):
+    from test_connectivity import atom
+
+    args = arguments('BRD4')
+    source = Path(args['complex_pdb']).read_bytes()
+    halide = atom(99980, 'I', 'IOD', 'B', 999, (100., 100., 100.), 'I', het=True)
+    path = tmp_path/'external-ion.pdb'
+    path.write_bytes(source + halide.encode())
+    report = preflight(**dict(args, complex_pdb=path))
+    ion, = [f for f in findings(report, 'components', 'INTAKE_COMPONENT')
+            if f['evidence']['instance'] == ['B', '999', '', 'IOD']]
+    assert ion['status'] == 'BLOCKED'
+    assert ion['evidence']['classification'] == 'monovalent_ion'
+    assert report['axes']['map_reference']['status'] == 'PASS'

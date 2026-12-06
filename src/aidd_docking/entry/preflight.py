@@ -10,7 +10,7 @@ from ._io import read_file, sha
 from aidd_docking.preparation.contracts import PreparationError
 from aidd_docking.preparation.intake import _instance, map_reference, scan_model
 from aidd_docking.preparation.connectivity import (
-    classify_connectivity, selected_ssbond_records, GLYCANS, METALS, MONOVALENT, WATER,
+    classify_connectivity, selected_ssbond_records, component_class, ION_COMPONENTS,
 )
 from aidd_docking.preparation.ligand import inspect_ligand
 from aidd_docking.preparation.repair import diagnose_receptor, SiteContext
@@ -88,7 +88,9 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     ref_all = [a for a in atoms if a['instance'] == key]
     ref = [a for a in ref_all if a['element'] not in ('H', 'D', 'T') and a['altloc'] in ('', reference_altloc)]
     axes['reference'] = {'status': 'PASS', 'evidence': {'instance': list(key), 'heavy_atoms': len(ref), 'altloc': reference_altloc}}
-    if (not ref or any(a['line'].startswith('ATOM  ') for a in ref_all) or
+    if component_class(ref_all) in ION_COMPONENTS:
+        finding('reference', 'INTAKE_REFERENCE', 'An ion or metal component cannot serve as the small-molecule reference.')
+    elif (not ref or any(a['line'].startswith('ATOM  ') for a in ref_all) or
         (reference_altloc and not any(a['altloc'] == reference_altloc for a in ref_all)) or
         (not reference_altloc and any(a['altloc'] for a in ref_all)) or
         len({a['name'] for a in ref}) != len(ref) or any(a['occupancy'] != 1 for a in ref)):
@@ -121,22 +123,20 @@ def preflight(complex_pdb, *, model, chains, reference, authority_sdf, reference
     for instance, members in groups.items():
         record = {'instance': list(instance), 'atom_records': len(members),
                   'reference_min_angstrom': min((math.dist(a['xyz'], xyz) for a in members for xyz in ref_xyz), default=None)}
-        elements = {a['element'] for a in members}
-        metal = bool(elements & METALS)
-        glycan = instance[3] in GLYCANS
-        record['classification'] = ('water' if instance[3] in WATER else
-            'monovalent_ion' if len(members) == 1 and elements <= MONOVALENT else
-            'metal_component' if metal else 'glycan_component' if glycan else 'other_component')
+        classification = component_class(members)
+        record['classification'] = classification
         component_records.append(record)
-        if instance[0] in chains and instance[3] not in WATER:
-            if metal or glycan:
-                message = ('Component-specific scoring treatment requires verified identity, complete connectivity, '
-                           'and pocket/interface/symmetry evidence; reference distance alone does not establish eligibility.')
-            else:
-                message = 'Retained-chain component needs explicit supported treatment'
-            finding('components', 'INTAKE_COMPONENT', message, evidence=record,
-                decision='unsupported_use_another_method' if metal or glycan else 'reviewed_modeling_choice',
-                status='BLOCKED' if metal or glycan else 'REVIEW_REQUIRED')
+        if classification in ION_COMPONENTS:
+            finding('components', 'INTAKE_COMPONENT',
+                    'Ion-specific scoring treatment is required. Generic cosolvent exclusions and chain selection cannot authorize omitting this component.',
+                    evidence=record, decision='unsupported_use_another_method')
+        elif classification == 'glycan_component' and instance[0] in chains:
+            finding('components', 'INTAKE_COMPONENT',
+                    'Dry glycan omission requires complete extent, retained ASN chemistry and pocket/interface/symmetry evidence.',
+                    evidence=record, decision='unsupported_use_another_method')
+        elif instance[0] in chains and classification != 'water':
+            finding('components', 'INTAKE_COMPONENT', 'Retained-chain component needs explicit supported treatment',
+                    evidence=record, decision='reviewed_modeling_choice', status='REVIEW_REQUIRED')
     # Advisory protein view retains the individually classified SG bonds.
     context = [l for l in lines if l.startswith(('REMARK 465', 'REMARK 470')) or (l.startswith('SEQRES') and l[11:12] in chains)]
     body = []; last = False

@@ -390,21 +390,26 @@ def test_legacy_rank1_complex_and_help_remain_separate(tmp_path,monkeypatch,caps
 
 
 def test_projected_export_requires_scoring_receptor_and_discloses_omission(tmp_path):
-    from aidd_docking.preparation.projection import POLICY
+    from aidd_docking.preparation.contracts import digest
+    from test_presentation_connectivity import projection_receipts
 
     c = fixture(tmp_path)
     derived, pdbqt = c['manifest']['outputs']
-    mapping = ref('receptor_projection_map', 'preparation/receptor_projection_map.json', b'literal map')
+    provenance, manifest = projection_receipts()
+    request = manifest['request']
+    request.update(c['manifest']['request'])
+    manifest['request_digest'] = provenance['request_digest'] = digest(request)
+    projection = manifest['receptor_projection']
     note = 'A:2 remains in the selected observations. The scoring receptor omits its incomplete stub and models A:1 as a charged C terminus.'
-    projection = dict(policy=POLICY, note=note, scoring_pdb_sha256=derived['sha256'],
-                      scoring_pdbqt_sha256=pdbqt['sha256'], map_sha256=mapping['sha256'])
-    c['manifest']['outputs'].append(mapping)
-    c['manifest']['request']['original_complex'] = {'kind': 'original_complex'}
-    c['manifest']['receptor_projection'] = projection
-    c['manifest']['site_preparation'] = {'projection': {'note': note}}
-    c['manifest']['warnings'].append(note)
-    c['provenance']['inputs'].append(dict(mapping, role='preparation:receptor_projection_map'))
-    c['provenance'].update(receptor_projection=projection, warnings=[note])
+    projection.update(note=note, scoring_pdb_sha256=derived['sha256'], scoring_pdbqt_sha256=pdbqt['sha256'])
+    manifest['site_preparation']['projection']['note'] = note
+    manifest['outputs'] = [derived, pdbqt] + [r for r in manifest['outputs'] if r['kind'] != 'receptor_pdbqt']
+    manifest['warnings'] = [note]
+    c['manifest'].update(manifest)
+    c['provenance'].update({k: v for k, v in provenance.items() if k != 'inputs'})
+    c['provenance']['warnings'] = [note]
+    c['provenance']['receptor_projection'] = projection.copy()
+    c['provenance']['inputs'].extend(r for r in provenance['inputs'] if r['role'] != 'preparation:receptor_pdbqt')
     resign(c)
     observed = c['prep']/'receptor_source.pdb'
     observed.write_text(c['receptor'].read_text() + atom(15,'N','N',(0., 4., 0.),number=2))

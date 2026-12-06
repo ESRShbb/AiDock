@@ -12,7 +12,7 @@ import re
 from aidd_docking.core.digests import sha256_bytes
 from .contracts import PreparationError
 from ._pdb_element import pdb_element
-from .connectivity import classify_connectivity, selected_ssbond_records, WATER, METALS, GLYCANS, _serials
+from .connectivity import classify_connectivity, selected_ssbond_records, heterogen_classes, ION_COMPONENTS, _serials
 
 MAX_MATCHES = 4096
 MAX_SEARCH_NODES = 1000000
@@ -103,6 +103,9 @@ def select_complex(data, selector):
         refuse('INTAKE_SELECTION_MISSING','Every selected protein chain needs ATOM records')
     protein=[a for a in atoms if a['line'].startswith('ATOM  ') and a['instance'][0] in chains]
     if any(a['instance'] in exclusions or a['instance']==reference for a in protein):refuse('INTAKE_SELECTOR','Cannot exclude/select a protein ATOM instance as the small-molecule reference')
+    component_classes = heterogen_classes(atoms)
+    if component_classes.get(reference) in ION_COMPONENTS:
+        refuse('INTAKE_REFERENCE', 'An ion or metal component cannot be selected as the small-molecule reference.')
     ref_all=[a for a in atoms if a['instance']==reference]
     if alt and not any(a['altloc']==alt for a in ref_all):refuse('INTAKE_ALTLOC','Requested reference altloc absent')
     if not alt and any(a['altloc'] for a in ref_all):refuse('INTAKE_ALTLOC','Choose reference altloc explicitly; no first candidate')
@@ -122,12 +125,16 @@ def select_complex(data, selector):
     for atom in atoms:
         key=atom['instance']
         if atom['serial'] in protein_ids:continue
+        component = component_classes.get(key)
         if key==reference:reason='selected_reference_outside_receptor'
+        elif component in ION_COMPONENTS:
+            refuse('INTAKE_COMPONENT', f'{key} {atom["name"]} requires ion-specific scoring treatment. '
+                   'Generic cosolvent exclusions and chain selection cannot authorize omitting an ion.')
         elif key[0] not in chains:reason='unselected_chain'
-        elif key[3] in WATER:reason='explicit_dry_water'
-        elif atom['element'] in METALS or key[3] in GLYCANS:
-            refuse('INTAKE_COMPONENT', f'{key} {atom["name"]} requires supported ion/glycan treatment. '
-                   'Generic noncovalent exclusions cannot authorize a glycan or metal scoring projection.')
+        elif component == 'water':reason='explicit_dry_water'
+        elif component == 'glycan_component':
+            refuse('INTAKE_COMPONENT', f'{key} {atom["name"]} requires glycan-specific scoring treatment. '
+                   'Generic cosolvent exclusions cannot authorize a dry glycan omission.')
         elif key in exclusions:reason='explicit_nonwater_exclusion'
         else:refuse('INTAKE_COMPONENT','Unsupported retained-chain component '+str(key)+'; supply explicit noncovalent exclusion or supported chemistry, never delete implicitly')
         counts[reason+':'+key[3]]+=1
