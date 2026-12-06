@@ -4,10 +4,38 @@ Use this reference when the user delegates known-pocket, rigid, dry docking and 
 
 1. Separate tool verdicts from modeling work. An explicit unsupported or invalid-input finding is a stop for that route. A review-required finding is a task: investigate it and write down its resolution, not a request to ask automatically. Missing evidence is not a pass.
 2. Preserve PASS findings and bind the exact sources. Check meaningful review findings against the raw source and site-bound report. Use one decision row per meaningful exception; group only verified equivalent routine items. Each row names the source evidence, choice, rationale, remaining uncertainty and existing config field.
-3. For alternate conformers compare affected atoms, actual box (and attention buffer), observed reference, retained components, contacts and clashes. Compare coupled conformers jointly and check adjacent peptide continuity. If local alternatives differ in a way material to the requested model and evidence cannot resolve the choice, stop and ask one focused question. For truly equivalent remote choices use the declared deterministic tie convention. Inside the attention buffer, distance or label alone does not justify a choice; prefer an evidence-supported local alternative, otherwise ask.
+3. For alternate conformers compare affected atoms, actual box (and attention buffer), observed reference, retained components, contacts and clashes. Compare coupled conformers jointly and check adjacent peptide continuity. For an exploratory single model, use the pocket-alternatives guidance below. Ask one focused question if the evidence does not support any working choice for the user's question. For truly equivalent remote choices use the declared deterministic tie convention. Inside the attention buffer, distance or label alone does not justify a choice; prefer an evidence-supported local alternative, otherwise ask.
 4. Dry receptor is an explicit modeling assumption. Distinguish cosolvents from essential or linked components and inspect observed possible water-mediated contacts. If the task is an exploratory dry baseline, record what the model intentionally omits and restrict interpretation. If the user needs those interactions represented, or an essential component is unsupported, stop rather than strip it silently.
 5. Check source evidence for supported atom-only repairs, observed occupancy and continuity, termini, ionization and disulfides. For a diagnosed fragment break, use the decision below. Use the existing supported state preset only after review; explicitly record exceptions and uncertainty. Never assume that every residual uncertainty warrants a user question; ask when resolving it would change the requested model in a meaningful way and the evidence is insufficient.
 6. Write the existing worksheet and fill the existing no-execute TOML by hand from recorded decisions. Keep allow_execute=false. Copy frozen backend policy fields verbatim from the public template, including exact provenance strings; do not paraphrase them. Check actual plan exit, blockers, confirmations, selector and box. If any consequential decision remains unresolved, retain an incomplete worksheet; do not invent a complete TOML or a successful plan. Where execution is authorized and there are no unresolved blockers, follow the main skill to freeze inputs and use one separately scoped derivative without changing chemistry or geometry.
+
+## Actual docking ligand stereo
+
+In cross-docking, the reference preflight's ligand axis describes the **reference authority** (e.g. OHT defines the 3ERT pocket), not a separately supplied docking ligand (e.g. EST). For a trusted 3D single-record SDF, run this read-only check with the installed docking Python and the actual submitted file:
+
+```sh
+python - EST_ideal.sdf <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+from aidd_docking.preparation.sdf_format import normalize_sdf_format
+from aidd_docking.preparation.ligand import inspect_ligand
+path = Path(sys.argv[1])
+raw = path.read_bytes()
+data, _ = normalize_sdf_format(raw)
+record = inspect_ligand(data, "sdf_3d_trusted")
+print(json.dumps({"file": str(path), "source_sha256": hashlib.sha256(raw).hexdigest(),
+                  "stereo_method": record.stereo_method["method"],
+                  "stereo": record.stereo}, indent=2))
+PY
+```
+
+Bind the original file hash and reported method and source-index keys to the actual ligand's state; do not renumber them or copy the reference map. Compare against the intended ligand and parsed configuration before freezing. If diagnosis fails, configuration disagrees, or intended stereo is unclear, resolve the identity/state rather than guessing, clearing the map or changing the method until it passes. This does not change complex-reference redocking or verify experimental absolute stereochemistry.
+
+## Exploratory pocket alternatives
+
+Equal occupancy is neither a veto nor a preference for label A. Where a single exploratory receptor was requested, compare complete deposited alternatives, coupled neighbors, peptide continuity, clashes and plausible dry-site contacts. B factors can add context but do not establish population or correctness. Choose a chemically defensible working model **before scores**; enter exact residue labels in `repair.altloc_choices`, not a mixture of atoms from competing alternatives. The two choices need not be equivalent for a conditional single-model run. If none is defensible, the required chemistry or pocket geometry is unresolved, or the question requires identifying the definitive state, report the specific gap. Do not silently run a second model.
+
+In the handoff state which alternative was chosen, the evidence, what contacts change in the untested alternative and that the poses depend on this choice. Passing pose QC or computing RMSD does not mean the highest-ranked pose is close to the crystal or establish that the chosen conformer caused the ranking.
 
 ## Fragment breaks: choose a supported model
 
